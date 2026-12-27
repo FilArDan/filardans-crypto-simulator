@@ -365,10 +365,37 @@ async function foxTick(bot, coins, prices) {
 }
 
 // ── 🐊 Накопитель ───────────────────────────────────────────────────────────────────────────────────
+// Крок покупает почти каждый тик, а продаёт по цели только при росте на
+// 25–45%. Без пополнения наличных он за несколько сотен тиков тратил всё, сделки
+// прекращались, включалось гашение шума мёртвого рынка (market.js), и при
+// тихой цене остальным ботам тоже становилось не с чего торговать — рынок
+// засыпал навсегда. Поэтому при нехватке наличных Крок продаёт часть монеты.
+const CROC_MIN_CASH_SHARE = 0.05;
+
+async function crocRaiseCash(bot, coin, prices) {
+  const held = bot.held[coin] || 0;
+  if (held <= 0 || bot.usd >= botPortfolioValue(bot, prices) * CROC_MIN_CASH_SHARE) return false;
+
+  const amt      = held * (0.10 + Math.random() * 0.10);
+  const proceeds = amt * prices[coin] * (1 - FEE);
+  if (proceeds < 1) return false;
+
+  // Как и в остальных продажах — не уводим кассу биржи в минус
+  const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
+  if (!exchWallet || (exchWallet.usd || 0) < proceeds) return false;
+
+  bot.usd += proceeds;
+  bot.held[coin] = held - amt;
+  await syncExchange('sell', proceeds, coin, amt);
+  prices[coin] = await applyTP(coin, amt, 'sell');
+  return true;
+}
+
 async function crocTick(bot, coins, prices) {
   const coin = coins[Math.floor(Math.random() * coins.length)];
   const price = prices[coin];
   if (!price) return;
+  if (await crocRaiseCash(bot, coin, prices)) return;
   if (!bot.target)        bot.target        = {};
   if (!bot.target[coin])  bot.target[coin]  = 1.25 + Math.random() * 0.20;
 

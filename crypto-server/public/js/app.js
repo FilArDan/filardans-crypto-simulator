@@ -316,7 +316,7 @@ function addNotification(ev) {
 function notifItemHtml(ev) {
   const t = new Date(ev.ts);
   const time = t.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  return `<div class="feed-item"><span>${ev.text}</span><span class="feed-time">${time}</span></div>`;
+  return `<div class="feed-item"><span>${escapeAttr(ev.text)}</span><span class="feed-time">${time}</span></div>`;
 }
 
 function renderNotifBadge() {
@@ -407,7 +407,7 @@ function renderLeaderboard(players, currentPrices) {
     return `<div class="leader-item${isMine ? ' me' : ''}">
       <div class="leader-name-row">
         <span class="rank ${medal}">${rank}</span>
-        <span class="${isMine ? 'inv-name me' : 'inv-name'}">${shownName}${botBadge}</span>
+        <span class="${isMine ? 'inv-name me' : 'inv-name'}">${escapeAttr(shownName)}${botBadge}</span>
       </div>
       <div class="leader-bottom-row">
         <span class="leader-total">${fmtRef(pl.total)}</span>
@@ -1167,7 +1167,7 @@ function renderFeed(events) {
   feed.innerHTML = [...events].reverse().map(e => {
     const t = new Date(e.ts);
     const time = t.getHours().toString().padStart(2,'0') + ':' + t.getMinutes().toString().padStart(2,'0');
-    return `<div class="feed-item"><span>${e.text}</span><span class="feed-time">${time}</span></div>`;
+    return `<div class="feed-item"><span>${escapeAttr(e.text)}</span><span class="feed-time">${time}</span></div>`;
   }).join('');
 }
 
@@ -1692,6 +1692,7 @@ document.getElementById('loginForm').addEventListener('submit', async e => {
   const res = await api('POST', '/auth/login', { username, password });
   if (res.error) { err.textContent = res.error; return; }
   if (res.role === 'admin') { window.location.href = '/admin.html'; return; }
+  socket.disconnect().connect(); // переподключаемся уже с сессией, иначе сервер не пришлёт события
   showApp(res.username, res);
 });
 
@@ -1862,7 +1863,7 @@ socket.on('newEvent', ev => {
   const t = new Date(ev.ts);
   const time = t.getHours().toString().padStart(2,'0') + ':' + t.getMinutes().toString().padStart(2,'0');
   feed.insertAdjacentHTML('afterbegin',
-    `<div class="feed-item"><span>${ev.text}</span><span class="feed-time">${time}</span></div>`);
+    `<div class="feed-item"><span>${escapeAttr(ev.text)}</span><span class="feed-time">${time}</span></div>`);
   if (feed.children.length > 40) feed.lastChild.remove();
   addNotification(ev);
 });

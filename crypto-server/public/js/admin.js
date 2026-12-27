@@ -814,7 +814,7 @@ function renderPlayers() {
     const safeId   = safeIdFor(w.username);
     const cur      = allCurrencies.find(c => c.nation === w.username) || { code: 'USC', name: 'Единый кредит', symbol: 'USC ', rate: 1 };
     return `<tr>
-      <td><strong>${w.username}</strong>${allDisplayNames[w.username] && allDisplayNames[w.username] !== w.username ? `<div class="muted" style="font-size:11px">${allDisplayNames[w.username]}</div>` : ''}</td>
+      <td><strong>${w.username}</strong>${allDisplayNames[w.username] && allDisplayNames[w.username] !== w.username ? `<div class="muted" style="font-size:11px">${escapeAttr(allDisplayNames[w.username])}</div>` : ''}</td>
       <td class="up">$${fmt(w.usd)}</td>
       <td class="${debt > 0 ? 'dn' : ''}">$${fmt(debt)}</td>
       ${COINS.map(c => `<td style="font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums">
@@ -1030,7 +1030,7 @@ function renderFeed(events) {
   }
   feed.innerHTML = events.map(e => `
     <div class="feed-item">
-      <span>${e.text}</span>
+      <span>${escapeAttr(e.text)}</span>
       <span class="feed-time">${fmtTime(e.ts)}</span>
     </div>
   `).join('');
@@ -1557,7 +1557,7 @@ socket.on('newEvent', ev => {
   if (feed) {
     feed.insertAdjacentHTML('afterbegin', `
       <div class="feed-item">
-        <span>${ev.text}</span>
+        <span>${escapeAttr(ev.text)}</span>
         <span class="feed-time">${fmtTime(ev.ts)}</span>
       </div>
     `);

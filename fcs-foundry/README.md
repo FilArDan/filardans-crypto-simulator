@@ -1,8 +1,8 @@
 # FCS — Foundry Crypto Simulator
 
-Модуль для Foundry VTT v13, открывающий [Filardans Crypto Simulator](https://filardans-crypto-simulator-production.up.railway.app) прямо внутри Foundry в виде отдельного окна.
+Модуль для Foundry VTT v13, открывающий [Filardans Crypto Simulator](https://crypto.filly-entertainment.duckdns.org) прямо внутри Foundry в виде отдельного окна.
 
-Сайт живёт отдельно на Railway. Модуль — лёгкая обёртка без глубокой интеграции.
+Сайт живёт на отдельном сервере. Модуль — лёгкая обёртка без глубокой интеграции.
 
 ---
 
@@ -35,8 +35,8 @@
 ```
 Foundry VTT
   └── ApplicationV2 (окно)
-        └── <iframe src="https://...railway.app?embedded=foundry">
-              └── Сайт симулятора (Railway)
+        └── <iframe src="https://crypto.filly-entertainment.duckdns.org?embedded=foundry">
+              └── Сайт симулятора
 ```
 
 Сайт получает query-параметры:
@@ -54,4 +54,4 @@ Foundry VTT
 ## Требования
 
 - Foundry VTT **v13+**
-- Сервер симулятора должен быть доступен в сети (Railway деплой)
+- Сервер симулятора должен быть доступен в сети

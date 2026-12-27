@@ -4,7 +4,7 @@
  */
 
 const MODULE_ID   = 'fcs-foundry';
-const DEFAULT_URL = 'https://filardans-crypto-simulator-production.up.railway.app';
+const DEFAULT_URL = 'https://crypto.filly-entertainment.duckdns.org';
 
 // ── Настройки модуля ─────────────────────────────────────────────────────────
 Hooks.once('init', () => {

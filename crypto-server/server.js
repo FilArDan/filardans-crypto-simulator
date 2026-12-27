@@ -11,8 +11,23 @@ const { tick } = require('./game/market');
 
 const app = express();
 const httpServer = http.createServer(app);
-const io = new Server(httpServer);
-app.set('io', io);
+const io = new Server(httpServer, {
+  // Чужая страница не должна открыть соединение от имени вошедшего игрока
+  allowRequest: (req, cb) => cb(null, isSameOrigin(req)),
+});
+
+// Игровые события (кошельки, кредиты, сделки) получают только вошедшие игроки:
+// остальные подключения не попадают в комнату и ничего не видят.
+const PLAYERS_ROOM = 'players';
+const broadcast = { emit: (event, ...args) => io.to(PLAYERS_ROOM).emit(event, ...args) };
+app.set('io', broadcast);
+
+// Origin ставит сам браузер. Если его нет, это не запрос с чужой страницы.
+function isSameOrigin(req) {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+}
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -133,7 +148,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // намеренно не переносятся — игрокам достаточно один раз перелогиниться.
 // sameSite:'none' + secure:true обязательны чтобы кука работала
 // когда сайт открыт в iframe (Foundry).
-app.use(session({
+const sessionMiddleware = session({
   secret: sessionSecret,
   resave: false,
   saveUninitialized: false,
@@ -148,7 +163,8 @@ app.use(session({
     sameSite: isProduction ? 'none' : 'lax',  // 'none' нужен для iframe на prod
     secure:   isProduction,                    // secure обязателен при sameSite:'none'
   }
-}));
+});
+app.use(sessionMiddleware);
 
 // ── Защита от CSRF ────────────────────────────────────────────────────────────
 // Куки с sameSite:'none' браузер прикладывает и к запросам с чужих сайтов.
@@ -157,12 +173,8 @@ app.use(session({
 // iframe (Foundry) Origin остаётся адресом приложения, так что модуль работает.
 function sameOriginOnly(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-  const origin = req.headers.origin;
-  let ok = !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
-  if (ok && origin !== undefined) {
-    try { ok = new URL(origin).host === req.headers.host; } catch { ok = false; }
-  }
-  if (!ok) return res.status(403).json({ error: 'Запрос с чужого сайта отклонён' });
+  const foreign = ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
+  if (foreign || !isSameOrigin(req)) return res.status(403).json({ error: 'Запрос с чужого сайта отклонён' });
   next();
 }
 app.use('/api',  sameOriginOnly);
@@ -180,10 +192,10 @@ let paused = false;
 app.set('isPaused',   () => paused);
 app.set('setPaused',  (val) => {
   paused = !!val;
-  io.emit('pauseChanged', { paused });
+  broadcast.emit('pauseChanged', { paused });
 });
 
-const marketTick = () => { if (!paused) tick(io); };
+const marketTick = () => { if (!paused) tick(broadcast); };
 app.set('marketTick', marketTick);
 
 // Скорость тика переживает рестарт сервера — хранится в db.settings
@@ -202,14 +214,18 @@ function startMarketTimer() {
 app.set('setTickSpeed', (ms) => {
   tickSpeedMs = ms;
   startMarketTimer();
-  io.emit('tickSpeedChanged', { ms: tickSpeedMs });
+  broadcast.emit('tickSpeedChanged', { ms: tickSpeedMs });
   db.settings
     .update({ _id: 'tickSpeedMs' }, { _id: 'tickSpeedMs', value: ms }, { upsert: true })
     .catch(err => console.error('Не удалось сохранить скорость тика:', err.message));
 });
 app.set('getTickSpeed', () => tickSpeedMs);
 
+io.engine.use(sessionMiddleware);
 io.on('connection', socket => {
+  const sess = socket.request.session;
+  if (!sess || !sess.username) return;
+  socket.join(PLAYERS_ROOM);
   console.log('[socket] подключился:', socket.id);
   socket.emit('tickSpeedChanged', { ms: tickSpeedMs });
   socket.emit('pauseChanged', { paused });
@@ -232,6 +248,7 @@ initDb().then(async () => {
   });
 }).catch(err => {
   console.error('Ошибка запуска:', err);
+  process.exit(1); // чтобы systemd перезапустил сервер
 });
 
 // ── Корректная остановка ────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 # FCS — Foundry Crypto Simulator
 
-Модуль для Foundry VTT v13, открывающий [Filardans Crypto Simulator](https://crypto.filly-entertainment.duckdns.org) прямо внутри Foundry в виде отдельного окна.
+Модуль для Foundry VTT v13, открывающий [Filardans Crypto Simulator](https://crypto.filly-solutions.duckdns.org) прямо внутри Foundry в виде отдельного окна.
 
 Сайт живёт на отдельном сервере. Модуль — лёгкая обёртка без глубокой интеграции.
 
@@ -35,7 +35,7 @@
 ```
 Foundry VTT
   └── ApplicationV2 (окно)
-        └── <iframe src="https://crypto.filly-entertainment.duckdns.org?embedded=foundry">
+        └── <iframe src="https://crypto.filly-solutions.duckdns.org?embedded=foundry">
               └── Сайт симулятора
 ```
 

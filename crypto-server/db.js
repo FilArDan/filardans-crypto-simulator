@@ -125,7 +125,7 @@ const DEFAULT_BOTS = [
 ];
 
 const INITIAL_USERS = [
-  { username: 'WARDEN',    password: 'sherpa', role: 'admin',  startUsd: 0     },
+  { username: 'WARDEN', role: 'admin', startUsd: 0 },
 ];
 
 // Дефолты спреда/ликвидности для активов, у которых ГМ не задал своих
@@ -219,7 +219,11 @@ async function initDb() {
   for (const u of INITIAL_USERS) {
     const exists = await db.users.findOne({ username: u.username });
     if (!exists) {
-      const hash = bcrypt.hashSync(u.password, 10);
+      // Пароль админа не хранится в коде: берём из .env или создаём случайный
+      const fromEnv  = process.env.ADMIN_PASSWORD;
+      const password = fromEnv || crypto.randomBytes(12).toString('base64url');
+      if (!fromEnv) console.log(`🔑 Создан ${u.username}, пароль: ${password} — сохрани его, больше он не появится`);
+      const hash = bcrypt.hashSync(password, 10);
       await db.users.insert({ username: u.username, passwordHash: hash, role: u.role });
       if (u.role === 'player') {
         const walletDoc = { username: u.username, usd: u.startUsd };

@@ -363,7 +363,7 @@ document.getElementById('createPlayerForm').addEventListener('submit', async e =
 
 // ── СМЕНА ПАРОЛЯ ИГРОКА ──────────────────────────────────────────────────────
 async function resetPlayerPassword(username) {
-  const password = prompt(`Новый пароль для "${username}" (мин. 3 символа):`);
+  const password = prompt(`Новый пароль для "${username}" (мин. 8 символов):`);
   if (!password) return;
   const res = await api('POST', '/api/admin/player/password', { username, password });
   if (res.error) { alert(res.error); return; }

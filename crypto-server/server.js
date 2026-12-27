@@ -1,4 +1,5 @@
 require('dotenv').config();
+const crypto = require('crypto');
 const express = require('express');
 const session = require('express-session');
 const http = require('http');
@@ -12,6 +13,22 @@ const app = express();
 const httpServer = http.createServer(app);
 const io = new Server(httpServer);
 app.set('io', io);
+
+const isProduction = process.env.NODE_ENV === 'production';
+
+// Сколько прокси (nginx, Railway) стоит перед приложением. От этого зависят
+// secure-куки за HTTPS и настоящий IP клиента в req.ip. Без прокси — 0, иначе
+// клиент мог бы подделать свой адрес заголовком X-Forwarded-For.
+const behindProxy = isProduction || !!process.env.RAILWAY_ENVIRONMENT || !!process.env.RAILWAY_ENVIRONMENT_NAME;
+const proxyHops = Number.parseInt(process.env.TRUST_PROXY ?? (behindProxy ? '1' : '0'), 10) || 0;
+app.set('trust proxy', proxyHops);
+
+// Секрет из репозитория известен всем, поэтому он приравнен к незаданному.
+let sessionSecret = process.env.SECRET;
+if (!sessionSecret || sessionSecret === 'crypto-dev-secret-2025') {
+  sessionSecret = crypto.randomBytes(32).toString('hex');
+  console.warn('⚠️  SECRET не задан в .env: использую случайный, после перезапуска всем придётся войти заново.');
+}
 
 // ── Разрешаем встраивание в iframe (нужно для Foundry-модуля) ─────────────────
 app.use((req, res, next) => {
@@ -28,7 +45,7 @@ const LIMIT_READ  = 60;
 const counters    = new Map();
 
 function getIp(req) {
-  return (req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+  return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
 // Пишущими считаем только не-GET запросы: GET /api/orders и /api/loan/info — чтение
@@ -116,9 +133,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 // намеренно не переносятся — игрокам достаточно один раз перелогиниться.
 // sameSite:'none' + secure:true обязательны чтобы кука работала
 // когда сайт открыт в iframe (Foundry).
-const isProduction = process.env.NODE_ENV === 'production';
 app.use(session({
-  secret: process.env.SECRET || 'crypto-dev-secret-2025',
+  secret: sessionSecret,
   resave: false,
   saveUninitialized: false,
   store: MongoStore.create({
@@ -133,6 +149,24 @@ app.use(session({
     secure:   isProduction,                    // secure обязателен при sameSite:'none'
   }
 }));
+
+// ── Защита от CSRF ────────────────────────────────────────────────────────────
+// Куки с sameSite:'none' браузер прикладывает и к запросам с чужих сайтов.
+// Поэтому изменяющие запросы принимаем только со страниц самого приложения:
+// браузер сам ставит Origin, и чужая страница подделать его не может. Внутри
+// iframe (Foundry) Origin остаётся адресом приложения, так что модуль работает.
+function sameOriginOnly(req, res, next) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  let ok = !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
+  if (ok && origin !== undefined) {
+    try { ok = new URL(origin).host === req.headers.host; } catch { ok = false; }
+  }
+  if (!ok) return res.status(403).json({ error: 'Запрос с чужого сайта отклонён' });
+  next();
+}
+app.use('/api',  sameOriginOnly);
+app.use('/auth', sameOriginOnly);
 
 app.use('/api',  rateLimiter);
 app.use('/auth', rateLimiter);
@@ -189,7 +223,8 @@ initDb().then(async () => {
   }
   startMarketTimer();
 
-  httpServer.listen(PORT, () => {
+  // HOST=127.0.0.1 — принимать подключения только от nginx на этом же сервере
+  httpServer.listen(PORT, process.env.HOST || undefined, () => {
     console.log('\n✅ Сервер запущен: http://localhost:' + PORT);
     console.log('   Игроки: http://localhost:' + PORT + '/');
     console.log('   Админ:  http://localhost:' + PORT + '/admin.html\n');

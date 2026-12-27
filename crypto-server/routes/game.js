@@ -611,7 +611,7 @@ router.post('/admin/player/create', auth, adminOnly, async (req, res) => {
     const password = String(req.body.password || '');
     const startUsd = parseFloat(req.body.startUsd);
     if (!username) return res.status(400).json({ error: 'Укажите имя игрока' });
-    if (password.length < 3) return res.status(400).json({ error: 'Пароль слишком короткий (мин. 3 символа)' });
+    if (password.length < 8) return res.status(400).json({ error: 'Пароль слишком короткий (мин. 8 символов)' });
     if (username === EXCHANGE_USERNAME || username === 'WARDEN')
       return res.status(400).json({ error: 'Зарезервированное имя' });
     const exists = await db.users.findOne({ username });
@@ -634,7 +634,7 @@ router.post('/admin/player/password', auth, adminOnly, async (req, res) => {
   try {
     const username = String(req.body.username || '').trim();
     const password = String(req.body.password || '');
-    if (password.length < 3) return res.status(400).json({ error: 'Пароль слишком короткий (мин. 3 символа)' });
+    if (password.length < 8) return res.status(400).json({ error: 'Пароль слишком короткий (мин. 8 символов)' });
     const user = await db.users.findOne({ username });
     if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
 

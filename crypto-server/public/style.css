@@ -89,8 +89,11 @@ input:focus,select:focus{border-color:var(--pri);}
 }
 
 /* ===== ТОРГОВЛЯ: рынок + рейтинг держав рядом ===== */
-.trading-top-grid{display:grid;grid-template-columns:1fr 340px;gap:14px;align-items:start;}
-@media(max-width:900px){.trading-top-grid{grid-template-columns:1fr;}}
+/* minmax(0,1fr): широкая таблица прокручивается внутри карточки, а не
+   выталкивает рейтинг за край страницы */
+#appScreen.app{max-width:1600px;}
+.trading-top-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start;}
+@media(max-width:1180px){.trading-top-grid{grid-template-columns:minmax(0,1fr);}}
 
 /* ===== РЕЙТИНГ ДЕРЖАВ (список карточек, не таблица — см. renderLeaderboard) === */
 .leader-list{display:flex;flex-direction:column;gap:10px;}

@@ -20,10 +20,10 @@ async function createUnion({ code, name, members, botMembers }) {
 
   const cleanName = String(name || '').trim() || cleanCode;
   const memberList = Array.isArray(members) ? members : [];
-  if (!memberList.length) throw new Error('Укажи хотя бы одно государство-участника');
+  if (!memberList.length) throw new Error('Укажи хотя бы одного участника');
   for (const m of memberList) {
     const user = await db.users.findOne({ username: m });
-    if (!user) throw new Error(`Государство ${m} не найдено`);
+    if (!user) throw new Error(`Игрок ${m} не найден`);
   }
 
   const botMemberList = Array.isArray(botMembers) ? botMembers : [];
@@ -48,7 +48,7 @@ async function addMember(code, username) {
   const union = await db.unions.findOne({ code: c });
   if (!union) throw new Error('Союз не найден');
   const user = await db.users.findOne({ username });
-  if (!user) throw new Error('Государство не найдено');
+  if (!user) throw new Error('Игрок не найден');
   if (union.members.includes(username)) return union;
   await db.unions.update({ code: c }, { $set: { members: [...union.members, username] } });
   return db.unions.findOne({ code: c });
@@ -181,13 +181,13 @@ async function canTrade(username, ticker) {
     if (company.ownerNation === username) return { ok: true };
     const unionCodes = company.unionCodes || [];
     if (company.visibility === 'private' && !unionCodes.length) {
-      return { ok: false, reason: `Акции ${ticker} доступны только государству-владельцу` };
+      return { ok: false, reason: `Акции ${ticker} доступны только владельцу компании` };
     }
     if (unionCodes.length) {
       const unions = await Promise.all(unionCodes.map(c => db.unions.findOne({ code: c })));
       const isMember = unions.some(u => u && u.members.includes(username));
       if (isMember) return { ok: true };
-      return { ok: false, reason: `Доступно только государству-владельцу и участникам союзов: ${unionCodes.join(', ')}` };
+      return { ok: false, reason: `Доступно только владельцу компании и участникам союзов: ${unionCodes.join(', ')}` };
     }
     // visibility не задан (компании Фазы 1, созданные до этого правила) — публично, как раньше
     return { ok: true };

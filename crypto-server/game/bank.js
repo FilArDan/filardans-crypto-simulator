@@ -133,7 +133,7 @@ async function executeDefault(username, wallet, loanDue, prices, coins, io) {
 
   const ev = {
     ts:   Date.now(),
-    text: `⚠️ ГОСУДАРСТВЕННЫЙ ДЕФОЛТ! ${username} — национальные активы принудительно реализованы ($${proceeds.toFixed(2)}). Остаток задолженности: $${remaining.toFixed(2)}`
+    text: `⚠️ МАРЖИН-КОЛЛ! ${username} — активы принудительно проданы ($${proceeds.toFixed(2)}). Остаток долга: $${remaining.toFixed(2)}`
   };
   await db.events.insert(ev);
 

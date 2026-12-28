@@ -168,7 +168,7 @@ async function executeBotDefault(botName, bot, loanDue, prices, io) {
 
   const ev = {
     ts: Date.now(),
-    text: `⚠️ ДЕФОЛТ БОТА! ${botName} не смог обслуживать кредит — активы принудительно реализованы ($${proceeds.toFixed(2)}). Остаток задолженности: $${remaining.toFixed(2)}`,
+    text: `⚠️ МАРЖИН-КОЛЛ БОТА! ${botName} не смог обслуживать кредит — активы принудительно проданы ($${proceeds.toFixed(2)}). Остаток задолженности: $${remaining.toFixed(2)}`,
   };
   await db.events.insert(ev);
   if (io) io.emit('newEvent', ev);

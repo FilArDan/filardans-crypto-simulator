@@ -65,14 +65,6 @@ function fmtCompact(n) {
 }
 function fmtCompactRef(refAmount) { return REF_SYMBOL + fmtCompact(refAmount); }
 
-// Госбюджет — укрупнённая единица измерения для казны (1 Госбюджет = 1 млрд
-// кредитов), исключительно для отображения масштаба государственных резервов.
-const CREDITS_PER_GOSBUDGET = 1_000_000_000;
-function fmtGosbudget(refAmount) {
-  const v = (Number(refAmount) || 0) / CREDITS_PER_GOSBUDGET;
-  return `≈ ${v.toLocaleString('ru', { minimumFractionDigits: 2, maximumFractionDigits: 9 })} Госбюджетов`;
-}
-
 // Средства, зарезервированные под лимитные ордера (в кошельке их уже нет)
 let lastLockedUsd   = 0;
 let lastLockedCoins = {};
@@ -466,7 +458,7 @@ function renderLeaderboard(players, currentPrices) {
     const rank = i + 1;
     const medal = i === 0 ? 'gold' : i === 1 ? 'silver' : i === 2 ? 'bronze' : '';
     const barW = maxTotal > 0 ? Math.round(pl.total / maxTotal * 100) : 0;
-    const botBadge = pl.isBot ? ' <span style="font-size:11px;color:var(--mu);opacity:.7">[авт.]</span>' : '';
+    const botBadge = pl.isBot ? ' <span style="font-size:11px;color:var(--mu);opacity:.7">[бот]</span>' : '';
     const shownName = pl.displayName || pl.username;
     return `<div class="leader-item${isMine ? ' me' : ''}">
       <div class="leader-name-row">
@@ -491,7 +483,7 @@ function renderTransferSelect(players) {
   sc.innerHTML = '';
   if (!others.length) {
     const o = document.createElement('option');
-    o.disabled = true; o.textContent = 'Нет других государств';
+    o.disabled = true; o.textContent = 'Нет других игроков';
     sc.appendChild(o);
     return;
   }
@@ -504,7 +496,7 @@ function renderTransferSelect(players) {
       const o = document.createElement('option');
       o.value = p.username;
       const shownName = p.displayName || p.username;
-      o.textContent = p.isBot ? `${shownName} [авт.]` : shownName;
+      o.textContent = p.isBot ? `${shownName} [бот]` : shownName;
       sc.appendChild(o);
     });
 
@@ -527,18 +519,18 @@ function renderPortfolio(wallet, coins) {
       const lockNote = locked > 0
         ? ` <span class="muted" title="Зарезервировано под лимитные ордера">🔒${fmt(locked, 4)}</span>`
         : '';
-      return `<tr><td data-label="Актив">${c}</td><td data-label="Объём">${fmt(free, 5)}${lockNote}</td><td data-label="Курс">${fmtRef(prices[c] || 0, dec)}</td><td data-label="Стоимость">${fmtRef(val)}</td></tr>`;
+      return `<tr><td data-label="Актив">${c}</td><td data-label="Кол-во">${fmt(free, 5)}${lockNote}</td><td data-label="Цена">${fmtRef(prices[c] || 0, dec)}</td><td data-label="Стоимость">${fmtRef(val)}</td></tr>`;
     });
   body.innerHTML = rows.length
     ? rows.join('')
-    : '<tr><td colspan="4" style="color:var(--mu);text-align:center;padding:16px">Резервы пусты</td></tr>';
+    : '<tr><td colspan="4" style="color:var(--mu);text-align:center;padding:16px">Нет активов</td></tr>';
   const el = document.getElementById('sCash');
   if (el) {
     el.textContent = fmtLocal(wallet.usd);
     el.title = lastLockedUsd > 0.005 ? `+ ${fmtLocal(lastLockedUsd)} в резерве под ордера` : '';
   }
   const budgetEl = document.getElementById('sCashBudget');
-  if (budgetEl) budgetEl.textContent = fmtGosbudget(wallet.usd);
+  if (budgetEl) budgetEl.textContent = myCurrency.rate === 1 ? '' : `≈ ${fmtRef(wallet.usd)}`;
 }
 
 // ── РЫНКИ ─────────────────────────────────────────────────────────────────────
@@ -1227,7 +1219,7 @@ function renderFeed(events) {
   }).join('');
 }
 
-// Крипторезервы = свободные монеты + зарезервированные под ордера
+// Монеты = свободные монеты + зарезервированные под ордера
 function portfolioCoinValue(wallet, p, coins) {
   return coins.reduce(
     (s, c) => s + ((wallet[c] || 0) + (lastLockedCoins[c] || 0)) * (p[c] || 0),
@@ -1235,10 +1227,10 @@ function portfolioCoinValue(wallet, p, coins) {
   );
 }
 
-// Госбюджет, крипторезервы и фиатный резерв показываются в местной валюте
-// государства (её задаёт админ) — это то, что видит игрок каждый день.
+// Итого, монеты и наличные показываются в местной валюте
+// игрока (её задаёт админ) — это то, что видит игрок каждый день.
 // Референсный эквивалент в кредитах (USC) — мелким текстом снизу, только
-// когда у государства действительно свой курс (иначе строка не нужна).
+// когда у игрока действительно свой курс (иначе строка не нужна).
 function updateBudgetLocal(refTotal) {
   const elLocal = document.getElementById('sTotalLocal');
   if (!elLocal) return;
@@ -1593,7 +1585,7 @@ function renderLoanInfo(info) {
       bar.style.background = danger ? '#e05252' : warn ? '#f7931a' : '#4f98a3';
     }
     if (lbl) {
-      lbl.textContent = `Долговая нагрузка: ${pct}% (дефолт при 80%)`;
+      lbl.textContent = `Маржа: ${pct}% (маржин-колл при 80%)`;
       lbl.style.color = danger ? '#e05252' : warn ? '#f7931a' : '';
     }
   } else {
@@ -1608,15 +1600,15 @@ function renderLoanInfo(info) {
     const limitLbl  = document.getElementById('loanLimitLabel');
     const loanInput = document.getElementById('loanAmount');
 
-    if (rateNote) rateNote.textContent = `Ставка МВФ: ${rateStr}`;
+    if (rateNote) rateNote.textContent = `Ставка: ${rateStr}`;
 
     const maxLoan = info.maxLoan || 0;
     const portVal = info.portVal || 0;
 
     if (limitLbl) {
       limitLbl.textContent = maxLoan > 0
-        ? `Лимит: ${fmtRef(maxLoan, 0)} (резервы ${fmtRef(portVal, 0)})`
-        : 'Нет резервов для залога';
+        ? `Доступно: ${fmtRef(maxLoan, 0)} (портфель ${fmtRef(portVal, 0)})`
+        : 'Нет активов для залога';
       limitLbl.style.color = maxLoan > 0 ? 'var(--ac)' : 'var(--mu)';
     }
 
@@ -1669,7 +1661,7 @@ function applyLoanUpdate(data) {
     bar.style.background = danger ? '#e05252' : warn ? '#f7931a' : '#4f98a3';
   }
   if (lbl) {
-    lbl.textContent = `Долговая нагрузка: ${pct}% (дефолт при 80%)`;
+    lbl.textContent = `Маржа: ${pct}% (маржин-колл при 80%)`;
     lbl.style.color = danger ? '#e05252' : warn ? '#f7931a' : '';
   }
 
@@ -1692,7 +1684,7 @@ async function loadState() {
   if (currency && !currency.error) {
     myCurrency = currency;
     const lbl = document.getElementById('sCashLbl');
-    if (lbl) lbl.textContent = myCurrency.rate === 1 ? 'Фиатный резерв' : `Фиатный резерв (${myCurrency.code})`;
+    if (lbl) lbl.textContent = myCurrency.rate === 1 ? 'Наличные' : `Наличные (${myCurrency.code})`;
   }
 
   if (data.coins) {
@@ -1801,16 +1793,16 @@ document.getElementById('buyAllBtn').addEventListener('click', async () => {
   const err   = document.getElementById('tradeError');
   err.textContent = '';
 
-  if (!lastWallet) { err.textContent = 'Данные казны не загружены'; return; }
+  if (!lastWallet) { err.textContent = 'Данные кошелька не загружены'; return; }
   const usd   = lastWallet.usd || 0;
   const price = prices[coin] || 0;
   if (price <= 0) { err.textContent = 'Курс актива неизвестен'; return; }
-  if (usd < 0.01) { err.textContent = 'Недостаточно резервов'; return; }
+  if (usd < 0.01) { err.textContent = 'Недостаточно денег'; return; }
 
   const askPrice = price * (1 + spreadFor(coin));
   let amount = usd / (askPrice * (1 + TRADE_FEE));
 
-  // "Весь резерв → актив" — это buy-all, а не точный ввод количества:
+  // "Купить на все деньги" — это buy-all, а не точный ввод количества:
   // если биржа физически не располагает столькими монетами, покупаем
   // сколько есть, а не падаем с ошибкой "биржа не располагает запасом".
   const available = marketStats[coin]?.exchangeReserve;
@@ -1832,9 +1824,9 @@ document.getElementById('sellAllBtn').addEventListener('click', async () => {
   const err  = document.getElementById('tradeError');
   err.textContent = '';
 
-  if (!lastWallet) { err.textContent = 'Данные казны не загружены'; return; }
+  if (!lastWallet) { err.textContent = 'Данные кошелька не загружены'; return; }
   const amount = lastWallet[coin] || 0;
-  if (amount <= 0) { err.textContent = `Актив ${coin} отсутствует в резервах`; return; }
+  if (amount <= 0) { err.textContent = `У вас нет ${coin}`; return; }
 
   const res = await api('POST', '/api/trade', { coin, amount, action: 'sell' });
   if (res.error) { err.textContent = res.error; return; }
@@ -1850,7 +1842,7 @@ document.getElementById('transferForm').addEventListener('submit', async e => {
   const amount = parseFloat(document.getElementById('transferAmount').value);
   const err = document.getElementById('transferError');
   err.textContent = '';
-  if (!to) { err.textContent = 'Выберите государство-получателя'; return; }
+  if (!to) { err.textContent = 'Выберите получателя'; return; }
   const res = await api('POST', '/api/transfer', { to, amount });
   if (res.error) { err.textContent = res.error; return; }
   loadState();
@@ -1954,8 +1946,8 @@ socket.on('loanUpdate', applyLoanUpdate);
 socket.on('marginCall', ({ username, remaining }) => {
   if (username !== myUsername) return;
   const msg = remaining > 0.01
-    ? `🚨 ДЕФОЛТ!\nВсе резервы принудительно ликвидированы.\nОсталось госдолга: ${fmtRef(remaining)}`
-    : `🚨 ДЕФОЛТ!\nВсе резервы ликвидированы — долг полностью погашен.`;
+    ? `🚨 МАРЖИН-КОЛЛ!\nВсе активы принудительно проданы.\nОсталось долга: ${fmtRef(remaining)}`
+    : `🚨 МАРЖИН-КОЛЛ!\nВсе активы проданы — долг полностью погашен.`;
   alert(msg);
   loadState();
 });

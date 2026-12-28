@@ -325,7 +325,7 @@ tr:last-child td{border-bottom:none;}
    экране превращаются в список карточек — свайпать вбок на телефоне неудобно.
    Классический CSS-приём: разбираем табличную раскладку, подписи колонок
    берём из data-label каждой ячейки (см. renderAssetList/renderPortfolio/
-   renderOrders в app.js). Строки-заглушки ("Резервы пусты" и т.п., td[colspan])
+   renderOrders в app.js). Строки-заглушки ("Нет активов" и т.п., td[colspan])
    в эту раскладку не участвуют — просто центрированный текст без подписи. */
 @media(max-width:640px){
   .responsive-table{table-layout:auto;}

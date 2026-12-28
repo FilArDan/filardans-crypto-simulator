@@ -293,12 +293,12 @@
 
     <!-- БАНК -->
     <div class="bank-card section-gap">
-      <div class="lbl">🏦 Казна Банка (WARDEN)</div>
+      <div class="lbl">🏦 Баланс банка (WARDEN)</div>
       <div class="val" id="bankBalance">$—</div>
       <div class="bank-issued">Выдано кредитов: <span id="bankIssued">$0.00</span> &nbsp;|&nbsp; Долг к возврату: <span id="bankDebt">$0.00</span></div>
       <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
         <input type="number" id="bankDeltaInput" class="coin-input" style="width:140px" step="any" placeholder="напр. 5000 или -2000">
-        <button class="btn btn-secondary btn-sm" onclick="applyBankDelta()">Изменить баланс казны</button>
+        <button class="btn btn-secondary btn-sm" onclick="applyBankDelta()">Изменить баланс</button>
         <span id="bankDeltaError" style="color:var(--dan);font-size:12px"></span>
       </div>
     </div>
@@ -456,10 +456,10 @@
   <section class="admin-section" id="section-companies" hidden>
 
     <div class="card">
-      <h2>🏢 Государственные компании</h2>
+      <h2>🏢 Компании</h2>
       <div class="lbl" style="margin-bottom:14px">
         Компания — актив вроде монеты: торгуется на общей бирже через обычную сделку/лимитку.
-        Отличие — у неё есть государство-владелец и доход, который каждый тик распределяется держателям акций пропорционально доле.
+        Отличие — у неё есть игрок-владелец и доход, который каждый тик распределяется держателям акций пропорционально доле.
       </div>
       <div style="overflow-x:auto">
         <table>
@@ -485,7 +485,7 @@
             <label class="fld">Название *
               <input id="newCompanyName" type="text" maxlength="40" placeholder="Новозарийская нефть" required>
             </label>
-            <label class="fld">Государство-владелец *
+            <label class="fld">Владелец *
               <select id="newCompanyOwner"></select>
             </label>
             <label class="fld">Всего акций
@@ -494,7 +494,7 @@
             <label class="fld">Стартовая цена ($)
               <input id="newCompanyPrice" type="number" min="0.0001" step="any" value="100">
             </label>
-            <label class="fld">Доля государства при основании (%)
+            <label class="fld">Доля владельца при основании (%)
               <input id="newCompanyStatePct" type="number" min="0" max="100" step="1" value="50">
             </label>
             <label class="fld">Доход за тик ($)
@@ -521,7 +521,7 @@
     <div class="card">
       <h2>🤝 Союзы</h2>
       <div class="lbl" style="margin-bottom:14px">
-        Союз — просто группа государств-участников, без своего токена/резерва. Единственный эффект: компания, вынесенная на биржу союза (в разделе «Компании»), становится доступна всем его участникам, а не только государству-владельцу. Ботов тоже можно добавлять в союз — тогда они начинают торговать компаниями, вынесенными на его биржу, и своей активностью двигают их цену, как и обычные компании.
+        Союз — просто группа игроков, без своего токена/резерва. Единственный эффект: компания, вынесенная на биржу союза (в разделе «Компании»), становится доступна всем его участникам, а не только владельцу. Ботов тоже можно добавлять в союз — тогда они начинают торговать компаниями, вынесенными на его биржу, и своей активностью двигают их цену, как и обычные компании.
       </div>
       <div style="overflow-x:auto">
         <table>
@@ -545,7 +545,7 @@
               <input id="newUnionName" type="text" maxlength="40" placeholder="Северный пакт" required>
             </label>
           </div>
-          <label class="fld" style="margin-bottom:12px">Участники (государства) *
+          <label class="fld" style="margin-bottom:12px">Участники (игроки) *
             <select id="newUnionMembers" multiple style="min-height:90px"></select>
           </label>
           <label class="fld" style="margin-bottom:12px">Боты (необязательно)

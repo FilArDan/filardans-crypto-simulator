@@ -19,9 +19,9 @@ async function createCompany({ ticker, name, ownerNation, totalShares, startPric
   const cleanName = String(name || '').trim() || cleanTicker;
 
   const owner = String(ownerNation || '').trim();
-  if (!owner) throw new Error('Укажи государство-владельца');
+  if (!owner) throw new Error('Укажи владельца компании');
   const ownerUser = await db.users.findOne({ username: owner });
-  if (!ownerUser) throw new Error('Государство-владелец не найдено');
+  if (!ownerUser) throw new Error('Владелец не найден');
 
   const shares = Math.max(1, Math.floor(Number(totalShares)) || 1000);
   const price  = Math.max(0.0001, Number(startPrice) || 1);
@@ -77,7 +77,7 @@ async function updateCompany(ticker, { revenuePerTick, ownerNation, icon }) {
   if (ownerNation != null && ownerNation !== '') {
     const owner = String(ownerNation).trim();
     const ownerUser = await db.users.findOne({ username: owner });
-    if (!ownerUser) throw new Error('Государство-владелец не найдено');
+    if (!ownerUser) throw new Error('Владелец не найден');
     patch.ownerNation = owner;
   }
   if (Object.keys(patch).length) await db.companies.update({ ticker: t }, { $set: patch });

@@ -847,7 +847,7 @@ function renderPlayers() {
           <button class="btn btn-secondary btn-sm" onclick="savePlayerWallet('${w.username}','${safeId}')">Сохранить</button>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:8px 0;border-top:1px dashed var(--bd);margin-top:4px">
-          <div class="lbl" style="margin:0;width:100%">Местная валюта государства</div>
+          <div class="lbl" style="margin:0;width:100%">Валюта игрока</div>
           <label class="fld" style="margin:0">Код
             <input type="text" maxlength="8" id="cur-${safeId}-code" value="${cur.code}" style="width:70px;text-transform:uppercase">
           </label>
@@ -1062,7 +1062,7 @@ function fillCompanyOwnerSelect() {
     .sort((a, b) => a.username.localeCompare(b.username));
   sel.innerHTML = players.length
     ? players.map(w => `<option value="${w.username}">${w.username}</option>`).join('')
-    : '<option disabled>Нет государств</option>';
+    : '<option disabled>Нет игроков</option>';
   if (prevValue && [...sel.options].some(o => o.value === prevValue)) sel.value = prevValue;
 }
 
@@ -1287,7 +1287,7 @@ function fillUnionMembersSelect() {
     .sort((a, b) => a.username.localeCompare(b.username));
   sel.innerHTML = players.length
     ? players.map(w => `<option value="${w.username}">${w.username}</option>`).join('')
-    : '<option disabled>Нет государств</option>';
+    : '<option disabled>Нет игроков</option>';
   [...sel.options].forEach(o => { if (prevSelected.has(o.value)) o.selected = true; });
 }
 
@@ -1331,7 +1331,7 @@ function renderUnions() {
     <tr>
       <td colspan="4" style="padding-top:0">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0 10px">
-          <span class="lbl-inline">Государства:</span>
+          <span class="lbl-inline">Игроки:</span>
           <select id="union-member-${u.code}" style="width:160px">
             ${playerOptions.map(w => `<option value="${w.username}">${w.username}</option>`).join('')}
           </select>
@@ -1379,7 +1379,7 @@ async function removeUnionBotMember(code, botName) {
 }
 
 async function deleteUnion(code) {
-  if (!confirm(`Распустить союз ${code}?\nКомпании, вынесенные на его биржу, потеряют этот листинг (снова станут доступны только государству-владельцу).`)) return;
+  if (!confirm(`Распустить союз ${code}?\nКомпании, вынесенные на его биржу, потеряют этот листинг (снова станут доступны только владельцу).`)) return;
   const r   = await fetch(`/api/admin/union/${encodeURIComponent(code)}`, { method: 'DELETE' });
   const res = await r.json();
   if (res.error) { alert(res.error); return; }

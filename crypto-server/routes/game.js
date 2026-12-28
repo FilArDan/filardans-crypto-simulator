@@ -508,9 +508,9 @@ router.get('/admin/currencies', auth, adminOnly, async (req, res) => {
 router.post('/admin/currency/params', auth, adminOnly, async (req, res) => {
   try {
     const { nation, code, name, symbol, rate } = req.body;
-    if (!nation) return res.status(400).json({ error: 'Укажите государство' });
+    if (!nation) return res.status(400).json({ error: 'Укажите игрока' });
     const user = await db.users.findOne({ username: nation });
-    if (!user) return res.status(404).json({ error: 'Государство не найдено' });
+    if (!user) return res.status(404).json({ error: 'Игрок не найден' });
 
     const numRate = parseFloat(rate);
     if (!Number.isFinite(numRate) || numRate <= 0) return res.status(400).json({ error: 'Неверный курс' });
@@ -524,7 +524,7 @@ router.post('/admin/currency/params', auth, adminOnly, async (req, res) => {
     };
     await db.currencies.update({ nation }, { $set: { nation, ...patch } }, { upsert: true });
 
-    const ev = { ts: Date.now(), text: `Админ установил валюту государства ${nation}: ${patch.name} (${patch.code}), курс 1 ${patch.code} = USC ${patch.rate}` };
+    const ev = { ts: Date.now(), text: `Админ установил валюту игрока ${nation}: ${patch.name} (${patch.code}), курс 1 ${patch.code} = USC ${patch.rate}` };
     await db.events.insert(ev);
     const io = req.app.get('io');
     io.emit('newEvent', ev);
@@ -561,7 +561,7 @@ router.post('/admin/bank/balance', auth, adminOnly, async (req, res) => {
     const io = req.app.get('io');
     const ev = {
       ts: Date.now(),
-      text: `Админ ${delta > 0 ? 'пополнил' : 'списал с'} казну биржи на $${Math.abs(delta).toFixed(2)} (новый баланс: $${newUsd.toFixed(2)})`,
+      text: `Админ ${delta > 0 ? 'пополнил' : 'уменьшил'} баланс биржи на $${Math.abs(delta).toFixed(2)} (новый баланс: $${newUsd.toFixed(2)})`,
     };
     await db.events.insert(ev);
     io.emit('newEvent', ev);

@@ -491,7 +491,7 @@
       <div class="lbl" style="margin-bottom:14px">
         Компания — актив вроде монеты: торгуется на общей бирже через обычную сделку/лимитку.
         Отличие — у неё есть игрок-владелец и касса. Раз в час 1% кассы уходит держателям акций, часть за акции на бирже остаётся в кассе.
-        Кассу пополняют капитал и взносы игроков, половина комиссии за торговлю акциями и оплата от биржи (не платится, пока у биржи меньше $500 000).
+        Владелец покупает свою долю по стартовой цене, деньги идут в кассу. Ещё её пополняют взносы игроков, половина комиссии за торговлю акциями и оплата от биржи (не платится, пока у биржи меньше $500 000).
       </div>
       <div style="overflow-x:auto">
         <table>
@@ -524,12 +524,12 @@
               <input id="newCompanyShares" type="number" min="1" step="1" value="1000">
             </label>
             <label class="fld">Стартовая цена ($)
-              <input id="newCompanyPrice" type="number" min="0.0001" step="any" value="100">
+              <input id="newCompanyPrice" type="number" min="0.0001" step="any" value="10">
             </label>
             <label class="fld">Доля владельца при основании (%)
               <input id="newCompanyStatePct" type="number" min="0" max="100" step="1" value="50">
             </label>
-            <label class="fld">Капитал из денег владельца ($)
+            <label class="fld">Капитал сверх платы за долю ($)
               <input id="newCompanyCapital" type="number" min="0" step="any" value="0">
             </label>
             <label class="fld">Оплата от биржи за тик ($)
@@ -542,6 +542,7 @@
               <input id="newCompanyIcon" type="url" placeholder="https://.../logo.png" maxlength="500">
             </label>
           </div>
+          <div id="companyCostHint" class="lbl-inline" style="margin:8px 0"></div>
           <button class="btn btn-secondary" type="submit" id="createCompanyBtn">🏢 Основать компанию</button>
         </form>
       </div>

@@ -6,9 +6,10 @@
  * владельца и кассу.
  *
  * Касса (company.cash) — отдельный счёт компании. Деньги в неё только переходят
- * с чужих счетов: капитал и взносы игроков, половина комиссии за торговлю
- * акциями, оплата от биржи. Дивиденды платятся только из неё, поэтому денег в
- * игре от них не прибавляется. Исключение — ручная правка кассы ГМом.
+ * с чужих счетов: плата владельца за его долю, капитал и взносы игроков,
+ * половина комиссии за торговлю акциями, оплата от биржи. Дивиденды платятся
+ * только из неё, поэтому денег в игре от них не прибавляется. Исключение —
+ * ручная правка кассы ГМом.
  */
 const { db, getAllCoins, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
 
@@ -16,8 +17,6 @@ const DIVIDEND_RATE       = 0.01;       // доля кассы, которая �
 const DIVIDEND_PERIOD_MS  = 3_600_000;  // раз в час
 const COMPANY_FEE_SHARE   = 0.5;        // часть биржевой комиссии, которую получает компания
 const SUBSIDY_MIN_RESERVE = 500_000;    // ниже этого остатка биржа компаниям не платит
-
-function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 
 // ── Создание компании ────────────────────────────────────────────────────────
 async function createCompany({ ticker, name, ownerNation, totalShares, startPrice, vol, drift, revenuePerTick, statePct, startCapital, icon }) {
@@ -38,20 +37,24 @@ async function createCompany({ ticker, name, ownerNation, totalShares, startPric
   const volume = Math.max(0.005, Math.min(0.30, Number(vol) || 0.03));
   const drft   = Math.max(-0.10, Math.min(0.10, Number(drift) || 0));
   const rev    = Math.max(0, Number(revenuePerTick) || 0);
-  const pct    = Math.max(0, Math.min(100, Number(statePct) ?? 50));
+  const pct    = Math.max(0, Math.min(100, Number(statePct ?? 50) || 0));
+  const stateShares    = Math.floor(shares * (pct / 100));
+  const exchangeShares = shares - stateShares;
 
   const capital = Number(startCapital) || 0;
   if (capital < 0) throw new Error('Неверный стартовый капитал');
-  const ownerWallet = await db.wallets.findOne({ username: owner });
-  if (capital > 0 && (ownerWallet?.usd || 0) < capital)
-    throw new Error(`У владельца не хватает денег на капитал (есть $${round2(ownerWallet?.usd).toFixed(2)})`);
+  // Свою долю владелец покупает по стартовой цене, деньги идут в кассу компании.
+  // Бесплатные акции были бы деньгами из ничего: их можно продать бирже или
+  // взять под них кредит.
+  const payment  = stateShares * price + capital;
+  const ownerUsd = (await db.wallets.findOne({ username: owner }))?.usd || 0;
+  if (ownerUsd < payment)
+    throw new Error(`У владельца не хватает денег: доля и капитал стоят $${payment.toFixed(2)}, есть $${ownerUsd.toFixed(2)}`);
 
   await db.prices.insert({ coin: cleanTicker, price, basePrice: price, vol: volume, drift: drft, supply: shares, icon: sanitizeIconUrl(icon) });
   await db.wallets.update({}, { $set: { [cleanTicker]: 0 } }, { multi: true });
 
   // Стартовый флоат: доля государства сразу зачисляется владельцу, остаток — в резерв биржи (публичный float)
-  const stateShares    = Math.floor(shares * (pct / 100));
-  const exchangeShares = shares - stateShares;
   if (stateShares > 0) {
     await db.wallets.update({ username: owner }, { $inc: { [cleanTicker]: stateShares } });
   }
@@ -64,14 +67,14 @@ async function createCompany({ ticker, name, ownerNation, totalShares, startPric
 
   await db.priceHistory.insert({ coin: cleanTicker, price, ts: Date.now() });
 
-  if (capital > 0) await db.wallets.update({ username: owner }, { $inc: { usd: -capital } });
+  if (payment > 0) await db.wallets.update({ username: owner }, { $inc: { usd: -payment } });
   await db.companies.insert({
     ticker: cleanTicker,
     name:   cleanName,
     ownerNation: owner,
     statePct: pct,
     revenuePerTick: rev,
-    cash: capital,
+    cash: payment,
     lastDividendAt: Date.now(), // первая выплата — через час после основания
     visibility: 'private',   // по умолчанию доступна только государству-владельцу
     unionCodes: [],          // публикуется на союзные биржи отдельным действием ГМа

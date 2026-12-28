@@ -1136,6 +1136,7 @@ function fillCompanyOwnerSelect() {
     ? players.map(w => `<option value="${w.username}">${w.username}</option>`).join('')
     : '<option disabled>Нет игроков</option>';
   if (prevValue && [...sel.options].some(o => o.value === prevValue)) sel.value = prevValue;
+  updateCompanyCost();
 }
 
 function renderCompanies() {
@@ -1237,6 +1238,19 @@ async function deleteCompany(ticker) {
   await loadAdminData();
 }
 
+// Сколько владелец заплатит при основании (та же формула, что в game/companies.js)
+function updateCompanyCost() {
+  const num    = id => Number(document.getElementById(id).value) || 0;
+  const shares = Math.floor(Math.floor(num('newCompanyShares')) * num('newCompanyStatePct') / 100);
+  const cost   = shares * num('newCompanyPrice') + num('newCompanyCapital');
+  const owner  = allWallets.find(w => w.username === document.getElementById('newCompanyOwner').value);
+  const hint   = document.getElementById('companyCostHint');
+  hint.textContent = `Владелец заплатит $${fmt(cost)} и получит ${fmt(shares, 0)} акций.`
+    + (owner ? ` У него сейчас $${fmt(owner.usd)}${owner.usd < cost ? ' — не хватает' : ''}.` : '');
+  hint.style.color = owner && owner.usd < cost ? 'var(--dan)' : '';
+}
+document.getElementById('createCompanyForm').addEventListener('input', updateCompanyCost);
+
 document.getElementById('createCompanyForm').addEventListener('submit', async e => {
   e.preventDefault();
   const btn = document.getElementById('createCompanyBtn');
@@ -1259,6 +1273,7 @@ document.getElementById('createCompanyForm').addEventListener('submit', async e 
   } else {
     document.getElementById('createCompanyForm').reset();
     await loadAdminData();
+    updateCompanyCost();
   }
   btn.disabled = false; btn.textContent = '🏢 Основать компанию';
 });

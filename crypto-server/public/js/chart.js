@@ -110,7 +110,10 @@ function addPricePoint(prices) {
   chartCoins.forEach(c => {
     if (prices[c] == null) return;
     if (!priceHistory[c]) priceHistory[c] = [];
-    priceHistory[c].push({ price: prices[c], ts: now });
+    // Время не должно идти назад (часы игрока могут отставать от серверных) —
+    // иначе Lightweight Charts отклонит точку с исключением.
+    const prev = priceHistory[c][priceHistory[c].length - 1];
+    priceHistory[c].push({ price: prices[c], ts: prev ? Math.max(now, prev.ts) : now });
     if (!fullHistoryLoaded.has(c) && priceHistory[c].length > MAX_HISTORY_POINTS) {
       priceHistory[c].splice(0, priceHistory[c].length - MAX_HISTORY_POINTS);
     }
@@ -142,6 +145,26 @@ async function loadSavedHistory() {
     const hist = await fetchCoinHistory(coin);
     if (hist) priceHistory[coin] = hist;
   }
+}
+
+// ── Догрузка после обрыва связи ──────────────────────────────────────────────
+// Пока планшет спит или вкладка в фоне, сокет отключается и тики до клиента не
+// доходят — на графике оставалась дыра до обновления страницы.
+async function reloadHistoryAfterGap() {
+  const startedAt = Date.now();
+  await Promise.all(chartCoins.map(async c => {
+    const fresh = await fetchCoinHistory(c);
+    if (!fresh || !fresh.length) return; // не загрузилось — оставляем, что было
+    const firstTs = fresh[0].ts;
+    const lastTs  = fresh[fresh.length - 1].ts;
+    const current = priceHistory[c] || [];
+    // «Вся история» длиннее окна сервера — её старую часть сохраняем
+    const older = fullHistoryLoaded.has(c) ? current.filter(d => d.ts < firstTs) : [];
+    // Тики, пришедшие по сокету, пока шёл запрос
+    const newer = current.filter(d => d.ts >= startedAt && d.ts > lastTs);
+    priceHistory[c] = older.concat(fresh, newer);
+  }));
+  if (chart) rebuildAllSeriesData(false); // масштаб игрока не сбрасываем
 }
 
 // ── "Показать всю историю" — по кнопке, без даунсемплинга/прореживания ───────
@@ -293,22 +316,38 @@ function formatTickTime(ts) {
     : { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
+// Свеча открывается ценой закрытия предыдущей: в ней всего 3–4 тика, и если
+// открывать её первым тиком, между соседними свечами видны ступеньки.
 function aggregateCandles(history, bucketMs) {
-  if (!history.length) return [];
-  const buckets = new Map();
+  const bars = [];
+  let bar = null;
   history.forEach(d => {
-    const bucketStart = Math.floor(d.ts / bucketMs) * bucketMs;
-    let bar = buckets.get(bucketStart);
-    if (!bar) {
-      bar = { time: toLwcTime(bucketStart), open: d.price, high: d.price, low: d.price, close: d.price };
-      buckets.set(bucketStart, bar);
-    } else {
-      bar.high = Math.max(bar.high, d.price);
-      bar.low  = Math.min(bar.low, d.price);
-      bar.close = d.price;
+    const time = toLwcTime(Math.floor(d.ts / bucketMs) * bucketMs);
+    if (!bar || time > bar.time) {
+      const open = bar ? bar.close : d.price;
+      bar = { time, open, high: open, low: open, close: open };
+      bars.push(bar);
     }
+    bar.high  = Math.max(bar.high, d.price);
+    bar.low   = Math.min(bar.low, d.price);
+    bar.close = d.price;
   });
-  return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
+  return bars;
+}
+
+// Последние count свечей — без пересборки всей истории на каждый тик
+function latestCandles(history, bucketMs, count) {
+  let i = history.length;
+  let bucket = null;
+  for (let found = 0; i > 0; i--) {
+    const b = Math.floor(history[i - 1].ts / bucketMs);
+    if (b === bucket) continue;
+    if (found === count) break;
+    bucket = b;
+    found++;
+  }
+  // Ещё один тик слева даёт цену открытия первой из нужных свечей
+  return aggregateCandles(history.slice(Math.max(0, i - 1)), bucketMs).slice(-count);
 }
 
 function getUpDownColors() {
@@ -346,6 +385,14 @@ function dedupAscending(points) {
 // в отличие от основных ценовых серий) — т.к. это дополнительный слой поверх
 // текущего выбора, а не отдельный актив. В режиме "Сравнение" не имеет
 // смысла (там серия в процентах от базовой точки, а не в цене).
+// В режиме «Свечи» считается по закрытиям свечей: график отводит место под
+// каждый момент времени любой серии, и SMA по тикам раздвигала бы свечи.
+function smaSource(hist) {
+  return chartMode === 'candles'
+    ? aggregateCandles(hist, CANDLE_INTERVAL_MS).map(b => ({ price: b.close, ts: b.time * 1000 }))
+    : hist;
+}
+
 function computeSMA(hist, period) {
   if (hist.length < period) return [];
   const out = [];
@@ -360,6 +407,11 @@ function computeSMA(hist, period) {
 
 function latestSmaPoint(coin) {
   const hist = getHistory(coin);
+  if (chartMode === 'candles') {
+    const bars = latestCandles(hist, CANDLE_INTERVAL_MS, SMA_PERIOD);
+    if (bars.length < SMA_PERIOD) return null;
+    return { time: bars[bars.length - 1].time, value: bars.reduce((s, b) => s + b.close, 0) / SMA_PERIOD };
+  }
   if (hist.length < SMA_PERIOD) return null;
   const slice = hist.slice(-SMA_PERIOD);
   const avg = slice.reduce((s, d) => s + d.price, 0) / SMA_PERIOD;
@@ -387,7 +439,7 @@ function ensureSmaSeries() {
 
 function updateSmaData() {
   if (!smaSeries) return;
-  smaSeries.setData(computeSMA(getHistory(selectedCoin), SMA_PERIOD));
+  smaSeries.setData(computeSMA(smaSource(getHistory(selectedCoin)), SMA_PERIOD));
 }
 
 
@@ -517,7 +569,7 @@ function createSeriesForCoin(c) {
 }
 
 // ── Полная перезаливка данных во все серии (редкая операция) ─────────────────
-function rebuildAllSeriesData() {
+function rebuildAllSeriesData(fit = true) {
   if (chartMode === 'compare') {
     compareBaselines = {};
     chartCoins.forEach(c => {
@@ -530,7 +582,7 @@ function rebuildAllSeriesData() {
       const points = hist.map(d => ({ time: toLwcTime(d.ts), value: (d.price / baseline) * 100 }));
       s.setData(dedupAscending(points));
     });
-    if (chart) chart.timeScale().fitContent();
+    if (chart && fit) chart.timeScale().fitContent();
     redrawOverlay();
     if (refreshLegendBox) refreshLegendBox();
     return;
@@ -546,7 +598,7 @@ function rebuildAllSeriesData() {
       s.setData(dedupAscending(hist.map(d => ({ time: toLwcTime(d.ts), value: d.price }))));
     }
   });
-  if (chart) chart.timeScale().fitContent();
+  if (chart && fit) chart.timeScale().fitContent();
   updateSmaData();
   redrawOverlay();
   if (refreshLegendBox) refreshLegendBox();
@@ -569,16 +621,7 @@ function updateLiveSeries() {
     }
 
     if (chartMode === 'candles') {
-      const bucketStart = Math.floor(last.ts / CANDLE_INTERVAL_MS) * CANDLE_INTERVAL_MS;
-      const time = toLwcTime(bucketStart);
-      const inBucket = hist.filter(d => Math.floor(d.ts / CANDLE_INTERVAL_MS) * CANDLE_INTERVAL_MS === bucketStart);
-      s.update({
-        time,
-        open: inBucket[0].price,
-        high: Math.max(...inBucket.map(d => d.price)),
-        low:  Math.min(...inBucket.map(d => d.price)),
-        close: inBucket[inBucket.length - 1].price,
-      });
+      s.update(latestCandles(hist, CANDLE_INTERVAL_MS, 1)[0]);
     } else {
       s.update({ time: toLwcTime(last.ts), value: last.price });
     }
@@ -669,8 +712,7 @@ function setupTooltip(container, dark, gc) {
     const timeStr = hovering ? formatTickTime(param.time * 1000) : '';
     let text;
     if (chartMode === 'candles') {
-      const last = hist[hist.length - 1];
-      const bucket = hoverData || (last && { open: last.price, high: last.price, low: last.price, close: last.price });
+      const bucket = hoverData || latestCandles(hist, CANDLE_INTERVAL_MS, 1)[0];
       if (!bucket) { tooltipEl.style.display = 'none'; return; }
       text = `<strong>${selectedCoin}</strong><br>O ${fmtPrice(bucket.open)} H ${fmtPrice(bucket.high)} L ${fmtPrice(bucket.low)} C ${fmtPrice(bucket.close)}`
         + (timeStr ? `<div style="opacity:.65;font-weight:400;margin-top:3px">${timeStr}</div>` : '');
@@ -787,7 +829,10 @@ function resizeOverlayCanvas(container) {
 function pointToCoords(ts, price) {
   const s = seriesMap[selectedCoin];
   if (!chart || !s) return null;
-  const x = chart.timeScale().timeToCoordinate(toLwcTime(ts));
+  // Ближайшая точка шкалы, а не точное совпадение: линия, проведённая по тикам,
+  // должна оставаться на месте и в режиме «Свечи» (и наоборот).
+  const index = chart.timeScale().timeToIndex(toLwcTime(ts), true);
+  const x = index == null ? null : chart.timeScale().logicalToCoordinate(index);
   const y = s.priceToCoordinate(price);
   if (x == null || y == null) return null;
   return { x, y };

@@ -1880,6 +1880,17 @@ document.getElementById('repayBtn').addEventListener('click', async () => {
 });
 
 // ── SOCKET ────────────────────────────────────────────────────────────────────
+// После обрыва связи (планшет уснул, вкладка была в фоне, сервер перезапущен)
+// догружаем пропущенное: цены на графике, кошелёк, ордера.
+let connectionLost = false;
+socket.on('disconnect', () => { if (myUsername) connectionLost = true; });
+socket.on('connect', () => {
+  if (!connectionLost) return;
+  connectionLost = false;
+  loadState().then(() => { loadOrders(); });
+  reloadHistoryAfterGap();
+});
+
 let prevPrices = null;
 socket.on('priceUpdate', p => {
   renderTicker(p, prevPrices);

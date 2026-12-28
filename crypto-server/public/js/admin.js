@@ -361,6 +361,78 @@ document.getElementById('createPlayerForm').addEventListener('submit', async e =
   btn.disabled = false; btn.textContent = 'Создать';
 });
 
+// ── ПРИГЛАШЕНИЯ ──────────────────────────────────────────────────────────────
+const INVITE_STATUS = { active: '🟢 Действует', used: '✅ Использован', revoked: '🚫 Отозван', expired: '⌛ Истёк' };
+let registrationEnabled = true;
+
+async function loadInvites() {
+  const res = await api('GET', '/api/admin/invites');
+  if (res.error) { document.getElementById('inviteError').textContent = res.error; return; }
+  registrationEnabled = res.enabled;
+  document.getElementById('registrationStatus').textContent =
+    `Регистрация: ${res.enabled ? '🟢 открыта по кодам' : '🔴 закрыта'}`;
+  const toggle = document.getElementById('registrationToggle');
+  toggle.textContent = res.enabled ? 'Закрыть регистрацию' : 'Открыть регистрацию';
+  toggle.disabled = false;
+  document.getElementById('invitesBody').innerHTML = res.invites.map(inv => {
+    const active = inv.status === 'active';
+    return `
+    <tr>
+      <td><strong style="font-family:monospace;white-space:nowrap">${escapeAttr(inv.code)}</strong>${inv.note ? `<div class="muted" style="font-size:11px">${escapeAttr(inv.note)}</div>` : ''}</td>
+      <td style="white-space:nowrap">${INVITE_STATUS[inv.status]}</td>
+      <td>${inv.usesLeft} из ${inv.maxUses}</td>
+      <td>${fmt(inv.startUsd, 0)}</td>
+      <td style="white-space:nowrap">${new Date(inv.expiresAt).toLocaleDateString('ru')}</td>
+      <td>${inv.usedBy.map(u => escapeAttr(u.username)).join(', ') || '—'}</td>
+      <td style="white-space:nowrap">${active ? `
+        <button class="btn btn-secondary btn-sm" onclick="copyInvite(this,'${escapeAttr(inv.code)}')">🔗 Ссылка</button>
+        <button class="btn btn-dan btn-sm" onclick="revokeInvite('${escapeAttr(inv.id)}','${escapeAttr(inv.code)}')">Отозвать</button>` : ''}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" class="muted" style="text-align:center;padding:14px">Приглашений пока нет</td></tr>';
+}
+
+async function copyInvite(btn, code) {
+  const link = `${location.origin}/#/register/${code}`;
+  try {
+    await navigator.clipboard.writeText(link);
+    btn.textContent = '✓ Скопировано';
+    setTimeout(() => { btn.textContent = '🔗 Ссылка'; }, 1500);
+  } catch (_) {
+    prompt('Скопируй ссылку:', link); // буфер обмена недоступен, например внутри Foundry
+  }
+}
+
+async function revokeInvite(id, code) {
+  if (!confirm(`Отозвать приглашение ${code}?\nЗарегистрироваться по нему больше не получится. Уже созданные игроки останутся.`)) return;
+  const res = await api('POST', '/api/admin/invites/revoke', { id });
+  if (res.error) alert(res.error);
+  await loadInvites();
+}
+
+document.getElementById('createInviteForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = document.getElementById('createInviteBtn');
+  const err = document.getElementById('inviteError');
+  err.textContent = '';
+  btn.disabled = true;
+  const res = await api('POST', '/api/admin/invites', {
+    maxUses:  document.getElementById('inviteUses').value,
+    days:     document.getElementById('inviteDays').value,
+    startUsd: document.getElementById('inviteUsd').value,
+    note:     document.getElementById('inviteNote').value,
+  });
+  btn.disabled = false;
+  if (res.error) { err.textContent = res.error; return; }
+  document.getElementById('createInviteForm').reset();
+  await loadInvites();
+});
+
+document.getElementById('registrationToggle').addEventListener('click', async () => {
+  const res = await api('POST', '/api/admin/registration', { enabled: !registrationEnabled });
+  if (res.error) alert(res.error);
+  await loadInvites();
+});
+
 // ── СМЕНА ПАРОЛЯ ИГРОКА ──────────────────────────────────────────────────────
 async function resetPlayerPassword(username) {
   const password = prompt(`Новый пароль для "${username}" (мин. 8 символов):`);
@@ -1553,6 +1625,7 @@ socket.on('coinsUpdated', ({ coins }) => {
 });
 
 socket.on('newEvent', ev => {
+  if (ev.text.startsWith('👋')) { loadInvites(); debouncedReload(); } // кто-то зарегистрировался
   const feed = document.getElementById('adminFeed');
   if (feed) {
     feed.insertAdjacentHTML('afterbegin', `
@@ -1591,4 +1664,5 @@ api('GET', '/auth/me').then(res => {
   if (el) el.textContent = res.username;
   loadAdminData();
   loadTickSpeed();
+  loadInvites();
 });

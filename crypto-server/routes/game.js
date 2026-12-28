@@ -17,6 +17,7 @@ const {
 } = require('../game/unions');
 const { getMarketStats } = require('../game/marketStats');
 const amm = require('../game/amm');
+const registration = require('../game/registration');
 
 const TRADE_FEE = 0.004;   // 0.4% комиссия
 // Спред теперь по-активно (db.prices[coin].spread, дефолт — DEFAULT_SPREAD из db.js)
@@ -726,6 +727,37 @@ router.post('/admin/loan/forgive', auth, adminOnly, async (req, res) => {
     await db.events.insert(ev);
     req.app.get('io').emit('newEvent', ev);
     res.json({ ok: true });
+  } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── АДМИН: приглашения ────────────────────────────────────────────────────────
+router.get('/admin/invites', auth, adminOnly, async (req, res) => {
+  try {
+    const [enabled, invites] = await Promise.all([
+      registration.isRegistrationEnabled(), registration.listInvites(),
+    ]);
+    res.json({ enabled, invites });
+  } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post('/admin/invites', auth, adminOnly, async (req, res) => {
+  try {
+    res.json({ ok: true, invite: await registration.createInvite(req.body) });
+  } catch(e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+router.post('/admin/invites/revoke', auth, adminOnly, async (req, res) => {
+  try {
+    await registration.revokeInvite(req.body.id);
+    res.json({ ok: true });
+  } catch(e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+router.post('/admin/registration', auth, adminOnly, async (req, res) => {
+  try {
+    const enabled = req.body.enabled === true;
+    await registration.setRegistrationEnabled(enabled);
+    res.json({ ok: true, enabled });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 

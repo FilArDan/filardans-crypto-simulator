@@ -46,6 +46,8 @@ img{display:block;max-width:100%;}
 .login-brand .sub{color:var(--mu);font-size:13px;margin-top:2px;}
 .logo-icon{width:44px;height:44px;color:var(--pri);flex-shrink:0;}
 .stack{display:flex;flex-direction:column;gap:10px;}
+.auth-switch{font-size:13px;color:var(--mu);text-align:center;}
+.auth-switch a{color:var(--pri);font-weight:600;}
 label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500;}
 input[type=text],input[type=password],input[type=number],select{
   padding:9px 12px;background:var(--sf2);border:1px solid var(--bd);

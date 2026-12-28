@@ -108,7 +108,7 @@ let mongoClient = null;
 const COLLECTION_NAMES = [
   'users', 'wallets', 'loans', 'events', 'prices', 'customCoins', 'bots',
   'priceHistory', 'orders', 'companies', 'currencies', 'unions', 'tradeRestrictions',
-  'settings', 'ammPools', 'ammPriceHistory',
+  'settings', 'ammPools', 'ammPriceHistory', 'invites',
 ];
 
 const DEFAULT_BOTS = [
@@ -213,6 +213,9 @@ async function initDb() {
   await db.ammPools.ensureIndex({ fieldName: 'ticker', unique: true });
   // История цены AMM-пула для чарта (та же логика индекса, что и у priceHistory)
   await db.ammPriceHistory.ensureIndex({ fields: { ticker: 1, ts: -1 } });
+
+  // Коды приглашения (см. game/registration.js)
+  await db.invites.ensureIndex({ fieldName: 'code', unique: true });
 
   const existingUserCount = await db.users.count({});
 

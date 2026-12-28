@@ -163,13 +163,37 @@ const LOGIN_ROUTE = '#/login';
 const AFTER_LOGIN_KEY = 'routeAfterLogin';
 let loginShown = false; // проверка сессии прошла, игрок не вошёл
 
+// Регистрация — #/register, а в ссылке-приглашении сразу и код: #/register/ABCD-EFGH
+function isAuthRoute(hash) { return /^#\/(login|register)(\/|$)/.test(hash); }
+
 function showLoginRoute() {
+  if (!loginShown) loadRegistrationStatus();
   loginShown = true;
-  if (location.hash === LOGIN_ROUTE) return;
-  if (parseRoute(location.hash)) {
-    try { sessionStorage.setItem(AFTER_LOGIN_KEY, location.hash); } catch (_) {}
+  if (!isAuthRoute(location.hash)) {
+    if (parseRoute(location.hash)) {
+      try { sessionStorage.setItem(AFTER_LOGIN_KEY, location.hash); } catch (_) {}
+    }
+    history.replaceState(null, '', LOGIN_ROUTE);
   }
-  history.replaceState(null, '', LOGIN_ROUTE);
+  renderAuthForm();
+}
+
+function renderAuthForm() {
+  const [, section, code] = location.hash.split('/');
+  const registering = section === 'register';
+  document.getElementById('loginForm').classList.toggle('hidden', registering);
+  document.getElementById('registerForm').classList.toggle('hidden', !registering);
+  if (registering && code) {
+    try { document.getElementById('regCode').value = decodeURIComponent(code).slice(0, 16); } catch (_) {}
+  }
+}
+
+async function loadRegistrationStatus() {
+  const res = await api('GET', '/auth/registration').catch(() => null);
+  if (!res || res.error) return;
+  document.getElementById('registerLinkRow').classList.toggle('hidden', !res.enabled);
+  document.getElementById('registerBtn').disabled = !res.enabled;
+  if (!res.enabled) document.getElementById('registerError').textContent = 'Регистрация сейчас закрыта';
 }
 
 function leaveLoginRoute() {
@@ -179,7 +203,7 @@ function leaveLoginRoute() {
     saved = sessionStorage.getItem(AFTER_LOGIN_KEY);
     sessionStorage.removeItem(AFTER_LOGIN_KEY);
   } catch (_) {}
-  if (location.hash !== LOGIN_ROUTE) return;
+  if (!isAuthRoute(location.hash)) return;
   history.replaceState(null, '', parseRoute(saved) ? saved : tabRoute(savedTab()));
 }
 
@@ -1767,9 +1791,37 @@ document.getElementById('loginForm').addEventListener('submit', async e => {
   err.textContent = '';
   const res = await api('POST', '/auth/login', { username, password });
   if (res.error) { err.textContent = res.error; return; }
+  enterGame(res);
+});
+
+function enterGame(res) {
   if (res.role === 'admin') { window.location.href = '/admin.html'; return; }
   socket.disconnect().connect(); // переподключаемся уже с сессией, иначе сервер не пришлёт события
   showApp(res.username, res);
+}
+
+// ── РЕГИСТРАЦИЯ ПО КОДУ ПРИГЛАШЕНИЯ ──────────────────────────────────────────
+document.getElementById('registerForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = document.getElementById('registerError');
+  const btn = document.getElementById('registerBtn');
+  const password = document.getElementById('regPassword').value;
+  err.textContent = '';
+  if (password !== document.getElementById('regPassword2').value) { err.textContent = 'Пароли не совпадают'; return; }
+  btn.disabled = true; // двойное нажатие не должно потратить код дважды
+  try {
+    const res = await api('POST', '/auth/register', {
+      code:     document.getElementById('regCode').value,
+      username: document.getElementById('regUsername').value.trim(),
+      password,
+    });
+    if (res.error) { err.textContent = res.error; return; }
+    enterGame(res);
+  } catch (_) {
+    err.textContent = 'Нет связи с сервером. Попробуй ещё раз.';
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 document.getElementById('logoutBtn').addEventListener('click', async () => {

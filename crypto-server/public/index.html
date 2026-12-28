@@ -41,6 +41,24 @@
       </label>
       <div id="loginError" class="err-msg"></div>
       <button class="btn btn-primary" type="submit">Войти</button>
+      <div id="registerLinkRow" class="auth-switch">Есть код приглашения? <a href="#/register">Регистрация</a></div>
+    </form>
+    <form id="registerForm" class="stack hidden">
+      <label>Код приглашения
+        <input id="regCode" type="text" placeholder="XXXX-XXXX" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+      </label>
+      <label>Имя игрока
+        <input id="regUsername" type="text" placeholder="Буквы, цифры и _" minlength="3" maxlength="24" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+      </label>
+      <label>Пароль
+        <input id="regPassword" type="password" placeholder="Не короче 8 символов" minlength="8" maxlength="64" autocomplete="new-password" required>
+      </label>
+      <label>Пароль ещё раз
+        <input id="regPassword2" type="password" placeholder="••••" minlength="8" maxlength="64" autocomplete="new-password" required>
+      </label>
+      <div id="registerError" class="err-msg"></div>
+      <button id="registerBtn" class="btn btn-primary" type="submit">Создать аккаунт</button>
+      <div class="auth-switch">Уже есть аккаунт? <a href="#/login">Войти</a></div>
     </form>
   </div>
 </div>

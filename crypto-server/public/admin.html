@@ -349,8 +349,39 @@
   <!-- ═══════════════════ ИГРОКИ ═══════════════════ -->
   <section class="admin-section" id="section-players" hidden>
 
-    <!-- ТАБЛИЦА ИГРОКОВ -->
+    <!-- ПРИГЛАШЕНИЯ -->
     <div class="card">
+      <h2>🎟️ Приглашения</h2>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
+        <span id="registrationStatus" class="lbl" style="margin:0">Регистрация: …</span>
+        <button class="btn btn-secondary btn-sm" type="button" id="registrationToggle" disabled>…</button>
+      </div>
+      <form id="createInviteForm" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label class="fld" style="margin:0">Сколько игроков
+          <input id="inviteUses" type="number" value="1" min="1" max="100" step="1" style="width:110px" required>
+        </label>
+        <label class="fld" style="margin:0">Срок (дней)
+          <input id="inviteDays" type="number" value="7" min="1" max="365" step="1" style="width:100px" required>
+        </label>
+        <label class="fld" style="margin:0">Стартовый баланс (USC)
+          <input id="inviteUsd" type="number" value="10000" min="0" step="any" style="width:150px" required>
+        </label>
+        <label class="fld" style="margin:0">Заметка
+          <input id="inviteNote" type="text" maxlength="60" placeholder="Для кого" style="width:150px">
+        </label>
+        <button class="btn btn-secondary btn-sm" type="submit" id="createInviteBtn">🎟️ Создать приглашение</button>
+      </form>
+      <div id="inviteError" class="err-msg"></div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Код</th><th>Состояние</th><th>Осталось</th><th>Баланс</th><th>Действует до</th><th>Кто пришёл</th><th></th></tr></thead>
+          <tbody id="invitesBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ТАБЛИЦА ИГРОКОВ -->
+    <div class="card section-gap">
       <h2>👥 Балансы и портфели игроков</h2>
 
       <!-- Создать игрока -->

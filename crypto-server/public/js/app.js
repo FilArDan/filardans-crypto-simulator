@@ -99,6 +99,7 @@ function showApp(username, profile) {
   document.getElementById('loginScreen').classList.add('hidden');
   document.getElementById('appScreen').classList.remove('hidden');
   initChart();
+  leaveLoginRoute();
   applyRoute();
   const stateLoaded = loadState().then(() => { loadOrders(); });
   // loadAmmPools тоже определяет, показывать ли вкладку "AMM" в сайдбаре
@@ -155,8 +156,35 @@ function savedTab() {
   return 'trading';
 }
 
+// Экран входа живёт на #/login. Адрес, с которого сюда попали (например,
+// ссылка на монету), запоминаем и открываем после входа. sessionStorage —
+// чтобы он пережил обновление страницы.
+const LOGIN_ROUTE = '#/login';
+const AFTER_LOGIN_KEY = 'routeAfterLogin';
+let loginShown = false; // проверка сессии прошла, игрок не вошёл
+
+function showLoginRoute() {
+  loginShown = true;
+  if (location.hash === LOGIN_ROUTE) return;
+  if (parseRoute(location.hash)) {
+    try { sessionStorage.setItem(AFTER_LOGIN_KEY, location.hash); } catch (_) {}
+  }
+  history.replaceState(null, '', LOGIN_ROUTE);
+}
+
+function leaveLoginRoute() {
+  loginShown = false;
+  let saved = null;
+  try {
+    saved = sessionStorage.getItem(AFTER_LOGIN_KEY);
+    sessionStorage.removeItem(AFTER_LOGIN_KEY);
+  } catch (_) {}
+  if (location.hash !== LOGIN_ROUTE) return;
+  history.replaceState(null, '', parseRoute(saved) ? saved : tabRoute(savedTab()));
+}
+
 function applyRoute() {
-  if (!myUsername) return; // ещё не вошли — адрес применится после логина
+  if (!myUsername) { if (loginShown) showLoginRoute(); return; }
   const route = parseRoute(location.hash);
   if (!route) { redirect(tabRoute(savedTab())); return; }
 
@@ -1746,6 +1774,8 @@ document.getElementById('loginForm').addEventListener('submit', async e => {
 
 document.getElementById('logoutBtn').addEventListener('click', async () => {
   await api('POST', '/auth/logout');
+  // Вышли сами — следующий вход начинается с раздела, а не с прошлой страницы
+  history.replaceState(null, '', LOGIN_ROUTE);
   location.reload();
 });
 
@@ -1988,5 +2018,7 @@ api('GET', '/auth/me').then(res => {
   if (res.username) {
     if (res.role === 'admin') { window.location.href = '/admin.html'; return; }
     showApp(res.username, res);
+  } else {
+    showLoginRoute();
   }
 });

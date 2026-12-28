@@ -235,6 +235,7 @@
     <button class="side-link" data-section="players"><span class="ic">👥</span> Игроки</button>
     <button class="side-link" data-section="bots"><span class="ic">🤖</span> Боты</button>
     <button class="side-link" data-section="companies"><span class="ic">🏢</span> Компании</button>
+    <button class="side-link" data-section="contracts"><span class="ic">📜</span> Контракты</button>
     <button class="side-link" data-section="unions"><span class="ic">🤝</span> Союзы</button>
     <button class="side-link" data-section="market"><span class="ic">🎛️</span> Контроль рынка</button>
     <button class="side-link" data-section="amm"><span class="ic">💧</span> DEX</button>
@@ -544,6 +545,50 @@
           </div>
           <div id="companyCostHint" class="lbl-inline" style="margin:8px 0"></div>
           <button class="btn btn-secondary" type="submit" id="createCompanyBtn">🏢 Основать компанию</button>
+        </form>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ═══════════════════ КОНТРАКТЫ ═══════════════════ -->
+  <section class="admin-section" id="section-contracts" hidden>
+
+    <div class="card">
+      <h2>📜 Контракты</h2>
+      <div class="lbl" style="margin-bottom:14px">
+        Награда списывается с биржи сразу. Контракт берёт владелец компании, залог уходит из её кассы. Поставку игра засчитывает сама, как только сданы все монеты, они переходят бирже.
+        Сюжетное задание закрываете вы. Не успели в срок — награда и залог достаются заказчику. Пока исполнитель ждёт вашего решения или игра стоит на паузе дольше 10 минут, срок не идёт.
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr><th>Контракт</th><th>Заказчик</th><th>Исполнитель</th><th>Награда</th><th>Залог</th><th>Состояние</th><th></th></tr>
+          </thead>
+          <tbody id="contractsBody"></tbody>
+        </table>
+      </div>
+
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">
+        <div style="font-weight:600;font-size:13px;margin-bottom:10px">➕ Новый контракт от биржи</div>
+        <form id="createContractForm">
+          <div class="create-grid">
+            <label class="fld">Вид
+              <select name="type">
+                <option value="supply">Поставка монет</option>
+                <option value="story">Сюжетное задание</option>
+              </select>
+            </label>
+            <label class="fld" data-for="supply">Монета <select name="coin"></select></label>
+            <label class="fld" data-for="supply">Количество <input name="amount" type="number" min="0.0001" step="any" placeholder="1000"></label>
+            <label class="fld" data-for="story" hidden>Название <input name="title" type="text" maxlength="80" placeholder="Охранять караван"></label>
+            <label class="fld">Описание <input name="description" type="text" maxlength="500"></label>
+            <label class="fld">Награда ($) <input name="reward" type="number" min="1" step="any" required></label>
+            <label class="fld">Залог ($) <input name="deposit" type="number" min="0" step="any" value="0"></label>
+            <label class="fld">Срок после взятия (часов) <input name="hours" type="number" min="0.1" max="720" step="any" value="24" required></label>
+          </div>
+          <div id="contractHint" class="lbl-inline" style="margin:8px 0"></div>
+          <button class="btn btn-secondary" type="submit">📜 Создать контракт</button>
         </form>
       </div>
     </div>

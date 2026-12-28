@@ -1257,12 +1257,43 @@ function renderCompanies() {
     set('shares', `${fmt(c.myShares, 2)} из ${fmt(c.supply, 0)}`);
     set('next',   `${fmtRef(pool)} в ${time}`);
     set('mine',   fmtRef(c.supply > 0 ? pool * c.myShares / c.supply : 0));
+    renderStock(c, card.querySelector('[data-f=stock]'));
   }
 }
 
+// Склад: монеты самой компании (см. game/contracts.js). Продаёт их владелец.
+function renderStock(company, box) {
+  box.replaceChildren(...Object.entries(company.held || {}).map(([coin, amount]) => {
+    const row   = document.createElement('div');
+    const label = document.createElement('span');
+    const value = document.createElement('span');
+    row.className   = 'loan-row';
+    label.className = 'lbl-inline';
+    label.textContent = `На складе ${coin}`;
+    value.textContent = fmtAmount(amount);
+    if (company.ownerNation === myUsername) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-secondary btn-sm';
+      btn.style.marginLeft = '8px';
+      btn.textContent = 'Продать';
+      btn.addEventListener('click', async () => {
+        if (!confirm(`Продать со склада ${fmtAmount(amount)} ${coin} примерно за ${fmtRef(tradeUsdForQty(coin, 'sell', amount))}?\nДеньги придут в кассу ${company.ticker}.`)) return;
+        const res = await api('POST', '/api/company/sell', { ticker: company.ticker, coin, amount });
+        if (res.error) alert(res.error);
+      });
+      value.append(btn);
+    }
+    row.append(label, value);
+    return row;
+  }));
+}
+function fmtAmount(n) { return Number(n || 0).toLocaleString('ru', { maximumFractionDigits: 4 }); }
+
 async function refreshCompanies() {
-  const companies = await api('GET', '/api/companies');
+  const [companies, contracts] = await Promise.all([api('GET', '/api/companies'), api('GET', '/api/contracts')]);
   if (Array.isArray(companies)) { lastCompanies = companies; renderCompanies(); }
+  if (Array.isArray(contracts)) { lastContracts = contracts; renderContracts(); }
 }
 // Касса растёт и без действий самого игрока — от комиссий и чужих взносов
 setInterval(() => {
@@ -1281,6 +1312,180 @@ async function depositToCompany(ticker, card) {
   input.value = '';
   loadState();
 }
+
+// ── КОНТРАКТЫ ────────────────────────────────────────────────────────────────
+let lastContracts = [];
+const contractCards = new Map(); // id → { card, status }
+const CONTRACT_STATUS = {
+  open: 'Свободен', active: 'Выполняется', review: 'Ждёт решения ГМа',
+  done: '✅ Выполнен', failed: '❌ Сорван', cancelled: 'Снят',
+};
+const myCompanies = () => lastCompanies.filter(c => c.ownerNation === myUsername);
+
+function fmtDuration(ms) {
+  const minutes = Math.max(0, Math.ceil(ms / 60_000));
+  const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24;
+  return [days && `${days} д`, hours && `${hours} ч`, !days && minutes % 60 && `${minutes % 60} мин`].filter(Boolean).join(' ') || '0 мин';
+}
+
+// Сколько из amount придётся докупать: сначала расходуется склад
+function supplyCost(contract, amount) {
+  const stock = lastCompanies.find(c => c.ticker === contract.executor)?.held?.[contract.coin] || 0;
+  const toBuy = Math.max(0, amount - stock);
+  return { toBuy, fromStock: amount - toBuy, cost: toBuy > 0 ? tradeUsdForQty(contract.coin, 'buy', toBuy) : 0 };
+}
+
+// Что игрок может сделать с контрактом прямо сейчас
+function contractAction(c) {
+  if (c.status === 'open' && c.isCustomer) return 'cancel';
+  if (c.status === 'open') return myCompanies().length ? 'take' : null;
+  if (c.status === 'active' && c.isExecutor) return c.type === 'supply' ? 'supply' : 'submit';
+  return null;
+}
+const CONTRACT_BUTTON = { cancel: 'Снять контракт', take: 'Взять контракт', supply: 'Закупить и сдать', submit: 'Сдать работу' };
+
+function renderContracts() {
+  const own = myCompanies();
+  document.getElementById('contractsEmpty').classList.toggle('hidden', lastContracts.length > 0);
+  document.getElementById('newContract').classList.toggle('hidden', !own.length);
+  const form = document.getElementById('newContractForm');
+  fillOptions(form.elements.customer, own.map(c => [c.ticker, `${c.name} (${c.ticker}), в кассе ${fmtRef(c.cash)}`]));
+  fillOptions(form.elements.coin, currentCoins.filter(t => !allCompanyTickers.includes(t)).map(t => [t, t]));
+
+  const ids = new Set(lastContracts.map(c => c.id));
+  for (const [id, { card }] of contractCards) if (!ids.has(id)) { card.remove(); contractCards.delete(id); }
+
+  const list = document.getElementById('contractsList');
+  lastContracts.forEach((c, i) => {
+    let entry = contractCards.get(c.id);
+    if (!entry) {
+      const card = document.getElementById('contractTpl').content.firstElementChild.cloneNode(true);
+      entry = { card };
+      card.querySelector('form').addEventListener('submit', e => { e.preventDefault(); runContractAction(entry); });
+      card.querySelector('[data-a=amount] input').addEventListener('input', () => renderSupplyHint(entry));
+      contractCards.set(c.id, entry);
+    }
+    entry.contract = c;
+    // Переставляем, только если порядок изменился: иначе поле ввода теряло бы фокус
+    if (list.children[i] !== entry.card) list.insertBefore(entry.card, list.children[i] || null);
+    renderContractCard(entry, own);
+  });
+}
+
+function fillOptions(select, options) {
+  const key = JSON.stringify(options);
+  if (select.dataset.key === key) return;
+  const old = select.value;
+  select.replaceChildren(...options.map(([value, text]) => new Option(text, value)));
+  if (options.some(([value]) => value === old)) select.value = old;
+  select.dataset.key = key;
+}
+
+function renderContractCard(entry, own) {
+  const { card, contract: c } = entry;
+  const set = (field, text) => {
+    const el = card.querySelector(`[data-f=${field}]`);
+    el.textContent = text || '';
+    (el.closest('.loan-row') || el).classList.toggle('hidden', !text);
+  };
+  const live = c.status === 'open' || c.status === 'active';
+  const left = c.type === 'supply' ? c.amount - c.delivered : 0;
+  set('title',       c.title);
+  set('description', c.description);
+  set('status',      CONTRACT_STATUS[c.status]);
+  set('customer',    c.customerLabel);
+  set('executor',    c.executorLabel);
+  set('reward',      fmtRef(c.reward));
+  set('deposit',     c.deposit > 0 ? fmtRef(c.deposit) : 'не нужен');
+  set('time',        c.status === 'open' ? fmtDuration(c.durationMs) : c.status === 'active' ? `осталось ${fmtDuration(c.deadline - Date.now())}` : '');
+  set('progress',    c.type === 'supply' && c.executor ? `${fmtAmount(c.delivered)} из ${fmtAmount(c.amount)} ${c.coin}` : '');
+  set('cost',        live && left > 0 ? fmtRef(supplyCost(c, left).cost) : '');
+
+  const action = contractAction(c);
+  const part   = name => card.querySelector(`[data-a=${name}]`);
+  card.querySelector('form').classList.toggle('hidden', !action);
+  part('company').classList.toggle('hidden', action !== 'take');
+  part('amount').classList.toggle('hidden', action !== 'supply');
+  part('submit').textContent = CONTRACT_BUTTON[action] || '';
+  if (action === 'take') fillOptions(part('company').querySelector('select'), own.map(o => [o.ticker, `${o.name} (${o.ticker}), в кассе ${fmtRef(o.cash)}`]));
+  if (action === 'supply') part('amount').querySelector('input').placeholder = `весь остаток: ${fmtAmount(left)}`;
+  renderSupplyHint(entry);
+}
+
+function supplyAmount({ card, contract }) {
+  const raw = card.querySelector('[data-a=amount] input').value;
+  return raw === '' ? contract.amount - contract.delivered : parseFloat(raw);
+}
+
+function renderSupplyHint(entry) {
+  const { card, contract } = entry;
+  const hint = card.querySelector('[data-a=hint]');
+  const amount = contractAction(contract) === 'supply' ? supplyAmount(entry) : 0;
+  hint.classList.toggle('hidden', !(amount > 0));
+  if (!(amount > 0)) return;
+  const { toBuy, fromStock, cost } = supplyCost(contract, amount);
+  hint.textContent = [
+    fromStock > 0 && `Со склада ${fmtAmount(fromStock)} ${contract.coin}`,
+    toBuy > 0 && `Из кассы уйдёт около ${fmtRef(cost)}${impactNote(contract.coin, 'buy', toBuy)}`,
+  ].filter(Boolean).join('. ');
+}
+
+async function runContractAction(entry) {
+  const { card, contract: c } = entry;
+  const action = contractAction(c);
+  const err    = card.querySelector('[data-f=error]');
+  const button = card.querySelector('[data-a=submit]');
+  const body   = { id: c.id };
+  let question;
+  err.textContent = '';
+  if (action === 'take') {
+    body.ticker = card.querySelector('[data-a=company] select').value;
+    question = `Взять контракт «${c.title}» от имени ${body.ticker}?` + (c.deposit > 0 ? `\nИз кассы уйдёт залог ${fmtRef(c.deposit)}. Если не успеть, он достанется заказчику.` : '');
+  } else if (action === 'supply') {
+    body.amount = supplyAmount(entry);
+    if (!(body.amount > 0)) { err.textContent = 'Укажи количество'; return; }
+    question = `Сдать ${fmtAmount(body.amount)} ${c.coin}? Из кассы уйдёт около ${fmtRef(supplyCost(c, body.amount).cost)}.`;
+  } else if (action === 'submit') question = `Сдать работу «${c.title}» на проверку ГМу?`;
+  else if (action === 'cancel')   question = `Снять контракт «${c.title}»? Награда вернётся в кассу.`;
+  else return;
+  if (!confirm(question)) return;
+
+  button.disabled = true;
+  try {
+    const res = await api('POST', `/api/contract/${action}`, body);
+    if (res.error) { err.textContent = res.error; return; }
+    card.querySelector('[data-a=amount] input').value = '';
+    await refreshCompanies();
+  } catch (_) { err.textContent = 'Нет связи с сервером'; } finally { button.disabled = false; }
+}
+
+(function initNewContractForm() {
+  const form  = document.getElementById('newContractForm');
+  const field = form.elements;
+  const update = () => {
+    form.querySelectorAll('[data-for]').forEach(el => el.classList.toggle('hidden', el.dataset.for !== field.type.value));
+    const amount = parseFloat(field.amount.value);
+    form.querySelector('[data-f=hint]').textContent = field.type.value === 'supply' && amount > 0
+      ? `Купить столько на бирже сейчас стоит около ${fmtRef(tradeUsdForQty(field.coin.value, 'buy', amount))}. Награда должна быть выше, иначе контракт никому не выгоден.`
+      : '';
+  };
+  form.addEventListener('input', update);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const err = form.querySelector('[data-f=error]');
+    err.textContent = '';
+    const res = await api('POST', '/api/contract/create', Object.fromEntries(new FormData(form)));
+    if (res.error) { err.textContent = res.error; return; }
+    ['amount', 'title', 'description', 'reward'].forEach(name => { field[name].value = ''; });
+    update();
+    document.getElementById('newContract').open = false;
+    await refreshCompanies();
+  });
+})();
+
+socket.on('contractsUpdate', () => {
+  if (!document.getElementById('companiesView').classList.contains('hidden')) refreshCompanies().catch(() => {});
+});
 
 function openAsset(ticker) {
   if (!ticker || !currentCoins.includes(ticker)) return;

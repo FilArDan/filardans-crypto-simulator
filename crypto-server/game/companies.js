@@ -9,7 +9,7 @@
  * с чужих счетов: плата владельца за его долю, капитал и взносы игроков,
  * половина комиссии за торговлю акциями, оплата от биржи. Дивиденды платятся
  * только из неё, поэтому денег в игре от них не прибавляется. Исключение —
- * ручная правка кассы ГМом.
+ * ручная правка кассы ГМом. Награды и залоги по контрактам — game/contracts.js.
  */
 const { db, getAllCoins, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
 
@@ -23,7 +23,7 @@ async function createCompany({ ticker, name, ownerNation, totalShares, startPric
   const cleanTicker = String(ticker || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   if (!cleanTicker) throw new Error('Укажи тикер (1–8 букв/цифр)');
   const allCoins = await getAllCoins();
-  if (allCoins.includes(cleanTicker)) throw new Error(`Тикер ${cleanTicker} уже занят`);
+  if (allCoins.includes(cleanTicker) || cleanTicker === EXCHANGE_USERNAME) throw new Error(`Тикер ${cleanTicker} уже занят`);
 
   const cleanName = String(name || '').trim() || cleanTicker;
 
@@ -146,6 +146,7 @@ async function listCompanies(prices, username) {
       icon:           docByTicker[c.ticker]?.icon || null,
       supply:         docByTicker[c.ticker]?.supply || 0,
       cash:           c.cash || 0,
+      held:           Object.fromEntries(Object.entries(c.held || {}).filter(([, amount]) => amount > 0)),
       dividendRate:   DIVIDEND_RATE,
       nextDividendAt: (c.lastDividendAt || c.createdAt || 0) + DIVIDEND_PERIOD_MS,
       price,

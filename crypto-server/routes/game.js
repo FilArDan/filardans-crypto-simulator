@@ -12,6 +12,7 @@ const {
   createCompany, updateCompany, deleteCompany, listCompanies,
   depositToCompany, adjustCompanyCash, shareTradeFee, closeCompanyCash,
 } = require('../game/companies');
+const contracts = require('../game/contracts');
 const {
   createUnion, addMember, removeMember, addBotMember, removeBotMember, deleteUnion,
   addCompanyUnionListing, removeCompanyUnionListing,
@@ -1083,6 +1084,7 @@ async function buybackAndRemoveAsset(ticker, io, fundingAccount = EXCHANGE_USERN
   const curPrice = priceDoc.price || 0;
   // Снимаем лимитные ордера по монете — резервы возвращаются игрокам до выкупа
   await cancelOrdersForCoin(ticker, io);
+  await contracts.releaseCoin(ticker, curPrice, io);
   const wallets = await db.wallets.find({ username: { $ne: fundingAccount } });
   for (const w of wallets) {
     const holding = w[ticker] || 0;
@@ -1176,6 +1178,7 @@ router.delete('/admin/company/:ticker', auth, adminOnly, async (req, res) => {
     const ticker = (req.params.ticker || '').toUpperCase();
     const io = req.app.get('io');
     await cancelOrdersForCoin(ticker, io); // акции из ордеров тоже участвуют в разделе кассы
+    await contracts.releaseCompany(ticker, io); // залоги, награды и склад — в кассу до её раздела
     const shared = await closeCompanyCash(ticker, io);
     const removed = await buybackAndRemoveAsset(ticker, io);
     if (!removed) return res.status(404).json({ error: 'Компания не найдена' });
@@ -1212,6 +1215,78 @@ router.post('/company/deposit', auth, async (req, res) => {
     res.json({ ok: true, cash: company.cash });
   } catch(e) { res.status(400).json({ error: e.message }); }
 });
+
+// ── КОНТРАКТЫ (game/contracts.js) ─────────────────────────────────────────────
+// action выполняет операцию и возвращает строку для ленты (или ничего)
+function contractRoute(action) {
+  return async (req, res) => {
+    try {
+      const io   = req.app.get('io');
+      const text = await action(req, io);
+      if (text) {
+        const ev = { ts: Date.now(), text: `📜 ${text}` };
+        await db.events.insert(ev);
+        io.emit('newEvent', ev);
+      }
+      io.emit('contractsUpdate');
+      await emitBankUpdate(io);
+      res.json({ ok: true });
+    } catch(e) { res.status(400).json({ error: e.message }); }
+  };
+}
+
+const createdText = async c =>
+  `Новый контракт «${c.title}»: заказчик — ${await contracts.customerName(c)}, награда $${c.reward.toFixed(2)}`;
+
+router.get('/contracts', auth, async (req, res) => {
+  try {
+    res.json(await contracts.listContracts(req.session.username));
+  } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+router.get('/admin/contracts', auth, adminOnly, async (req, res) => {
+  try {
+    res.json(await contracts.listContracts());
+  } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post('/admin/contract/create', auth, adminOnly, contractRoute(async req =>
+  createdText(await contracts.createContract(req.body))));
+
+router.post('/admin/contract/resolve', auth, adminOnly, contractRoute(async (req, io) => {
+  await contracts.announce(io, await contracts.resolveContract(req.body.id, req.body.result), 'решение ГМа');
+}));
+
+router.post('/contract/create', auth, contractRoute(async req =>
+  createdText(await contracts.createContract(req.body, req.session.username))));
+
+router.post('/contract/take', auth, contractRoute(async req => {
+  const c = await contracts.takeContract(req.session.username, req.body.id, req.body.ticker);
+  return `${c.executor} взяла контракт «${c.title}»`;
+}));
+
+router.post('/contract/supply', auth, contractRoute(async (req, io) => {
+  const { contract, amount, cost } = await contracts.supplyContract(req.session.username, req.body.id, req.body.amount);
+  if (cost > 0) io.emit('priceUpdate', await getAllPrices());
+  if (contract.status === 'done') { await contracts.announce(io, contract); return; }
+  return `${contract.executor} поставила ${Number(amount.toFixed(4))} ${contract.coin} по контракту «${contract.title}»`;
+}));
+
+router.post('/contract/submit', auth, contractRoute(async req => {
+  const c = await contracts.submitContract(req.session.username, req.body.id);
+  return `${c.executor} сдала работу «${c.title}», ждёт решения ГМа`;
+}));
+
+router.post('/contract/cancel', auth, contractRoute(async (req, io) => {
+  await contracts.announce(io, await contracts.withdrawContract(req.session.username, req.body.id), 'заказчик передумал');
+}));
+
+router.post('/company/sell', auth, contractRoute(async (req, io) => {
+  const { ticker, coin, amount } = req.body;
+  const sold = await contracts.sellStock(req.session.username, ticker, coin, amount);
+  io.emit('priceUpdate', await getAllPrices());
+  return `${String(ticker).toUpperCase()} сбыла со склада ${Number(sold.amount.toFixed(4))} ${String(coin).toUpperCase()} за $${sold.proceeds.toFixed(2)}`;
+}));
 
 router.post('/admin/company/listing', auth, adminOnly, async (req, res) => {
   try {

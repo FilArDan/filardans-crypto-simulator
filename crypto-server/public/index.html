@@ -305,10 +305,64 @@
         <div class="loan-row"><span class="lbl-inline">Ваши акции</span><span data-f="shares"></span></div>
         <div class="loan-row"><span class="lbl-inline">Следующие дивиденды</span><span data-f="next"></span></div>
         <div class="loan-row"><span class="lbl-inline">Из них вам</span><span data-f="mine"></span></div>
+        <div data-f="stock"></div>
         <form class="compact-form" style="margin-top:10px">
           <div class="fld"><label class="lbl">Внести в кассу (USC)</label><input type="number" step="any" min="0.01" placeholder="1000"></div>
           <button type="submit" class="btn btn-primary btn-sm">Внести</button>
           <button type="button" class="btn btn-secondary btn-sm" data-trade>Торговать акциями</button>
+          <div class="err-msg" data-f="error"></div>
+        </form>
+      </div>
+    </template>
+
+    <div class="card section-gap">
+      <h2>📜 Контракты</h2>
+      <div class="muted" style="font-size:12px">
+        Берёт контракт компания: залог и закупка оплачиваются из её кассы, награда приходит туда же.
+        Не успели в срок — залог достаётся заказчику, купленные монеты остаются на складе компании.
+      </div>
+      <div id="contractsEmpty" class="lbl-inline hidden" style="margin-top:10px">Контрактов пока нет.</div>
+      <details id="newContract" class="hidden" style="margin-top:10px">
+        <summary style="cursor:pointer;font-size:13px;font-weight:600">Заказать от имени своей компании</summary>
+        <form id="newContractForm" class="compact-form" style="margin-top:10px">
+          <label class="fld">Компания-заказчик<select name="customer"></select></label>
+          <label class="fld">Вид
+            <select name="type">
+              <option value="supply">Поставка монет</option>
+              <option value="story">Сюжетное задание (решает ГМ)</option>
+            </select>
+          </label>
+          <label class="fld" data-for="supply">Монета<select name="coin"></select></label>
+          <label class="fld" data-for="supply">Количество<input name="amount" type="number" step="any" min="0.0001" placeholder="1000"></label>
+          <label class="fld hidden" data-for="story">Название<input name="title" type="text" maxlength="80" placeholder="Охранять караван"></label>
+          <label class="fld">Описание<input name="description" type="text" maxlength="500"></label>
+          <label class="fld">Награда (USC, уйдёт из кассы сразу)<input name="reward" type="number" step="any" min="1" required></label>
+          <label class="fld">Залог исполнителя (USC)<input name="deposit" type="number" step="any" min="0" value="0"></label>
+          <label class="fld">Срок после взятия (часов)<input name="hours" type="number" step="any" min="0.1" max="720" value="24" required></label>
+          <div class="lbl-inline" data-f="hint"></div>
+          <button type="submit" class="btn btn-primary btn-sm">Создать контракт</button>
+          <div class="err-msg" data-f="error"></div>
+        </form>
+      </details>
+    </div>
+    <div id="contractsList" class="g2 section-gap"></div>
+    <template id="contractTpl">
+      <div class="card">
+        <h2 data-f="title"></h2>
+        <div class="muted" data-f="description" style="font-size:12px;margin-bottom:8px;overflow-wrap:anywhere"></div>
+        <div class="loan-row"><span class="lbl-inline">Состояние</span><span data-f="status" style="font-weight:700"></span></div>
+        <div class="loan-row"><span class="lbl-inline">Заказчик</span><span data-f="customer"></span></div>
+        <div class="loan-row"><span class="lbl-inline">Исполнитель</span><span data-f="executor"></span></div>
+        <div class="loan-row"><span class="lbl-inline">Награда</span><span data-f="reward" style="font-weight:700"></span></div>
+        <div class="loan-row"><span class="lbl-inline">Залог</span><span data-f="deposit"></span></div>
+        <div class="loan-row"><span class="lbl-inline">Срок</span><span data-f="time"></span></div>
+        <div class="loan-row"><span class="lbl-inline">Сдано</span><span data-f="progress"></span></div>
+        <div class="loan-row"><span class="lbl-inline">Закупка остатка сейчас</span><span data-f="cost"></span></div>
+        <form class="compact-form" style="margin-top:10px">
+          <label class="fld" data-a="company">Компания-исполнитель<select></select></label>
+          <label class="fld" data-a="amount">Сколько сдать<input type="number" step="any" min="0"></label>
+          <div class="lbl-inline" data-a="hint"></div>
+          <button type="submit" class="btn btn-primary btn-sm" data-a="submit"></button>
           <div class="err-msg" data-f="error"></div>
         </form>
       </div>

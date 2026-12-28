@@ -199,6 +199,7 @@ async function tick(io) {
   // Оплата от биржи в кассы компаний и дивиденды из них
   const { processCompanies } = require('./companies');
   await processCompanies(io);
+  await require('./contracts').processContracts(io);
 
   // Заставляем резервный фонд МТП после каждого цикла
   if (io) {

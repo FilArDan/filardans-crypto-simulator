@@ -108,7 +108,7 @@ let mongoClient = null;
 const COLLECTION_NAMES = [
   'users', 'wallets', 'loans', 'events', 'prices', 'customCoins', 'bots',
   'priceHistory', 'orders', 'companies', 'currencies', 'unions', 'tradeRestrictions',
-  'settings', 'ammPools', 'ammPriceHistory', 'invites',
+  'settings', 'ammPools', 'ammPriceHistory', 'invites', 'contracts',
 ];
 
 const DEFAULT_BOTS = [
@@ -216,6 +216,9 @@ async function initDb() {
 
   // Коды приглашения (см. game/registration.js)
   await db.invites.ensureIndex({ fieldName: 'code', unique: true });
+
+  // Контракты компаний (см. game/contracts.js)
+  await db.contracts.ensureIndex({ fieldName: 'status' });
 
   const existingUserCount = await db.users.count({});
 

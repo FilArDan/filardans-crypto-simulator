@@ -1286,6 +1286,72 @@ async function loadCompaniesData() {
   }
 }
 
+// ── КОНТРАКТЫ (правила — в game/contracts.js) ─────────────────────────────────
+const CONTRACT_STATUS = {
+  open: 'Свободен', active: 'Выполняется', review: '⚠️ Ждёт вашего решения',
+  done: '✅ Выполнен', failed: '❌ Сорван', cancelled: 'Снят',
+};
+const RESOLVE_TEXT = {
+  done:      'Засчитать контракт? Исполнитель получит награду и залог назад.',
+  failed:    'Признать контракт проваленным? Награда и залог достанутся заказчику.',
+  cancelled: 'Снять контракт без последствий? Награда вернётся заказчику, залог — исполнителю.',
+};
+
+async function loadContracts() {
+  const list = await api('GET', '/api/admin/contracts');
+  if (!Array.isArray(list)) return;
+  const button = (c, result, text, cls) => `<button class="btn ${cls} btn-sm" onclick="resolveContract('${c.id}','${result}')">${text}</button>`;
+  document.getElementById('contractsBody').innerHTML = list.map(c => `<tr>
+    <td style="max-width:280px;overflow-wrap:anywhere"><strong>${escapeAttr(c.title)}</strong>${c.description ? `<div class="lbl-inline">${escapeAttr(c.description)}</div>` : ''}</td>
+    <td>${escapeAttr(c.customerLabel)}</td>
+    <td>${c.executorLabel ? escapeAttr(c.executorLabel) : '—'}</td>
+    <td>$${fmt(c.reward)}</td>
+    <td>$${fmt(c.deposit)}</td>
+    <td>${CONTRACT_STATUS[c.status]}
+      ${c.type === 'supply' && c.executor ? `<div class="lbl-inline">сдано ${fmt(c.delivered)} из ${fmt(c.amount)} ${c.coin}</div>` : ''}
+      ${c.status === 'active' ? `<div class="lbl-inline">до ${new Date(c.deadline).toLocaleString('ru', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
+    </td>
+    <td style="white-space:nowrap">${['active', 'review'].includes(c.status) ? button(c, 'done', 'Засчитать', 'btn-ok') + ' ' + button(c, 'failed', 'Провал', 'btn-dan') : ''}
+      ${['open', 'active', 'review'].includes(c.status) ? button(c, 'cancelled', 'Снять', 'btn-secondary') : ''}</td>
+  </tr>`).join('') || `<tr><td colspan="7" style="text-align:center;color:var(--mu);padding:16px">Контрактов пока нет. Создайте через форму ниже.</td></tr>`;
+}
+
+async function resolveContract(id, result) {
+  if (!confirm(RESOLVE_TEXT[result])) return;
+  const res = await api('POST', '/api/admin/contract/resolve', { id, result });
+  if (res.error) alert(res.error);
+}
+
+function fillContractCoins() {
+  const select = document.getElementById('createContractForm').elements.coin;
+  const old    = select.value;
+  const shares = new Set(allCompanies.map(c => c.ticker));
+  const coins  = COINS.filter(c => !shares.has(c));
+  select.replaceChildren(...coins.map(c => new Option(c, c)));
+  if (coins.includes(old)) select.value = old;
+}
+
+(function initContractForm() {
+  const form   = document.getElementById('createContractForm');
+  const field  = form.elements;
+  const update = () => {
+    form.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for !== field.type.value; });
+    const cost = (parseFloat(field.amount.value) || 0) * (prices[field.coin.value] || 0);
+    document.getElementById('contractHint').textContent = field.type.value === 'supply' && cost > 0
+      ? `По текущей цене эти монеты стоят около $${fmt(cost)}. Награда должна быть выше, иначе контракт никому не выгоден.` : '';
+  };
+  form.addEventListener('input', update);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const res = await api('POST', '/api/admin/contract/create', Object.fromEntries(new FormData(form)));
+    if (res.error) { alert(res.error); return; }
+    form.reset();
+    update();
+  });
+})();
+
+socket.on('contractsUpdate', () => { loadContracts(); loadCompaniesData(); });
+
 // ── AMM (альтернативный рынок) ────────────────────────────────────────────────
 let ammPools = [];
 
@@ -1576,6 +1642,8 @@ async function loadAdminData() {
   await loadRestrictionsData();
   await loadUnionsData();
   await loadCompaniesData();
+  fillContractCoins();
+  await loadContracts();
   await loadAmmData();
   renderPlayers();
   renderLoans();

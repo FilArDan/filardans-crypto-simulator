@@ -2,11 +2,14 @@
 
 const { db, EXCHANGE_USERNAME } = require('../db');
 const { quoteTrade, amountForBudget } = require('./pricing');
+const { shareTradeFee } = require('./companies');
 
 // Была рассинхронизирована с TRADE_FEE в game.js/orders.js (0.004) — боты
 // торгуют почти на каждом тике и составляют основной объём сделок, поэтому
 // заниженная комиссия здесь была главной причиной вымывания казны биржи.
 const FEE = 0.004;
+// Комиссия, удержанная при продаже, по полученной на руки сумме
+const feeOf = proceeds => proceeds / (1 - FEE) * FEE;
 const BOT_EMOJI = { bull: '\uD83D\uDC02', fox: '\uD83E\uDD8A', croc: '\uD83D\uDC0A', fan: '\uD83E\uDD29' };
 const HIST_LEN = 30;
 const priceHistory = {};
@@ -92,6 +95,7 @@ async function botBuy(bot, coin, spend, prices) {
   bot.held[coin] = (bot.held[coin] || 0) + amt;
   bot.avgP[coin] = (prevTotal + spend) / bot.held[coin];
   await syncExchange('buy', cost, coin, amt);
+  await shareTradeFee(coin, cost - spend);
   prices[coin] = await applyTP(coin, amt, 'buy');
   return true;
 }
@@ -112,6 +116,7 @@ async function botSell(bot, coin, wantAmt, prices) {
   bot.held[coin] = held - amt;
   if (bot.held[coin] === 0) bot.avgP[coin] = 0;
   await syncExchange('sell', proceeds, coin, amt);
+  await shareTradeFee(coin, feeOf(proceeds));
   prices[coin] = await applyTP(coin, amt, 'sell');
   return true;
 }
@@ -188,6 +193,7 @@ async function executeBotDefault(botName, bot, loanDue, prices, io) {
       proceeds += coinProceeds;
       held[coin] = 0;
       await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: +amt, usd: -coinProceeds } });
+      await shareTradeFee(coin, feeOf(coinProceeds));
       await db.prices.update({ coin }, { $set: { price: endPrice } });
       prices[coin] = endPrice;
     }
@@ -296,6 +302,7 @@ async function forceBotUnfreeze(coin, prices, io) {
 
   await db.bots.update({ name: biggest.name }, { $inc: { [`held.${coin}`]: -amt, usd: +proceeds } });
   await syncExchange('sell', proceeds, coin, amt);
+  await shareTradeFee(coin, feeOf(proceeds));
   const newPrice = await applyTP(coin, amt, 'sell');
 
   const ev = {

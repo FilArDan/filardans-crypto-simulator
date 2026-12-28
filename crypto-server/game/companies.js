@@ -1,16 +1,26 @@
-/* ===== ГОСУДАРСТВЕННЫЕ КОМПАНИИ =====
+/* ===== КОМПАНИИ =====
  *
  * Компания технически — обычный тикер в db.prices (та же модель, что у монет),
  * поэтому торгуется через существующий /api/trade и лимитные ордера без единой
  * новой строчки в матчинге. db.companies хранит только то, чего у монет нет:
- * государство-учредителя и доход, который компания приносит держателям акций.
+ * владельца и кассу.
+ *
+ * Касса (company.cash) — отдельный счёт компании. Деньги в неё только переходят
+ * с чужих счетов: капитал и взносы игроков, половина комиссии за торговлю
+ * акциями, оплата от биржи. Дивиденды платятся только из неё, поэтому денег в
+ * игре от них не прибавляется. Исключение — ручная правка кассы ГМом.
  */
 const { db, getAllCoins, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
+
+const DIVIDEND_RATE       = 0.01;       // доля кассы, которая уходит на дивиденды за раз
+const DIVIDEND_PERIOD_MS  = 3_600_000;  // раз в час
+const COMPANY_FEE_SHARE   = 0.5;        // часть биржевой комиссии, которую получает компания
+const SUBSIDY_MIN_RESERVE = 500_000;    // ниже этого остатка биржа компаниям не платит
 
 function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 
 // ── Создание компании ────────────────────────────────────────────────────────
-async function createCompany({ ticker, name, ownerNation, totalShares, startPrice, vol, drift, revenuePerTick, statePct, icon }) {
+async function createCompany({ ticker, name, ownerNation, totalShares, startPrice, vol, drift, revenuePerTick, statePct, startCapital, icon }) {
   const cleanTicker = String(ticker || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   if (!cleanTicker) throw new Error('Укажи тикер (1–8 букв/цифр)');
   const allCoins = await getAllCoins();
@@ -30,6 +40,12 @@ async function createCompany({ ticker, name, ownerNation, totalShares, startPric
   const rev    = Math.max(0, Number(revenuePerTick) || 0);
   const pct    = Math.max(0, Math.min(100, Number(statePct) ?? 50));
 
+  const capital = Number(startCapital) || 0;
+  if (capital < 0) throw new Error('Неверный стартовый капитал');
+  const ownerWallet = await db.wallets.findOne({ username: owner });
+  if (capital > 0 && (ownerWallet?.usd || 0) < capital)
+    throw new Error(`У владельца не хватает денег на капитал (есть $${round2(ownerWallet?.usd).toFixed(2)})`);
+
   await db.prices.insert({ coin: cleanTicker, price, basePrice: price, vol: volume, drift: drft, supply: shares, icon: sanitizeIconUrl(icon) });
   await db.wallets.update({}, { $set: { [cleanTicker]: 0 } }, { multi: true });
 
@@ -48,12 +64,15 @@ async function createCompany({ ticker, name, ownerNation, totalShares, startPric
 
   await db.priceHistory.insert({ coin: cleanTicker, price, ts: Date.now() });
 
+  if (capital > 0) await db.wallets.update({ username: owner }, { $inc: { usd: -capital } });
   await db.companies.insert({
     ticker: cleanTicker,
     name:   cleanName,
     ownerNation: owner,
     statePct: pct,
     revenuePerTick: rev,
+    cash: capital,
+    lastDividendAt: Date.now(), // первая выплата — через час после основания
     visibility: 'private',   // по умолчанию доступна только государству-владельцу
     unionCodes: [],          // публикуется на союзные биржи отдельным действием ГМа
     createdAt: Date.now(),
@@ -71,7 +90,7 @@ async function updateCompany(ticker, { revenuePerTick, ownerNation, icon }) {
   const patch = {};
   if (revenuePerTick != null) {
     const rev = Number(revenuePerTick);
-    if (!Number.isFinite(rev) || rev < 0) throw new Error('Неверный доход за тик');
+    if (!Number.isFinite(rev) || rev < 0) throw new Error('Неверная оплата от биржи');
     patch.revenuePerTick = rev;
   }
   if (ownerNation != null && ownerNation !== '') {
@@ -110,8 +129,7 @@ async function listCompanies(prices, username) {
   }
 
   const priceDocs = await db.prices.find({});
-  const iconByTicker = {};
-  priceDocs.forEach(d => { iconByTicker[d.coin] = d.icon || null; });
+  const docByTicker = Object.fromEntries(priceDocs.map(d => [d.coin, d]));
 
   return visible.map(c => {
     const price = (prices && prices[c.ticker]) || 0;
@@ -122,7 +140,11 @@ async function listCompanies(prices, username) {
       revenuePerTick: c.revenuePerTick,
       visibility:     c.visibility || 'public',
       unionCodes:     c.unionCodes || [],
-      icon:           iconByTicker[c.ticker] || null,
+      icon:           docByTicker[c.ticker]?.icon || null,
+      supply:         docByTicker[c.ticker]?.supply || 0,
+      cash:           c.cash || 0,
+      dividendRate:   DIVIDEND_RATE,
+      nextDividendAt: (c.lastDividendAt || c.createdAt || 0) + DIVIDEND_PERIOD_MS,
       price,
       myShares:       wallet ? (wallet[c.ticker] || 0) : 0,
     };
@@ -134,57 +156,124 @@ async function getCompanySupply(ticker) {
   return doc ? (doc.supply || 0) : 0;
 }
 
-// ── Выплата дивидендов (вызывается из market.js#tick() после обновления цен) ──
-async function payDividends(io) {
-  const companies = await db.companies.find({ revenuePerTick: { $gt: 0 } });
-  if (!companies.length) return;
+// ── Касса ────────────────────────────────────────────────────────────────────
+// Взнос игрока. Вернуть его нельзя: деньги принадлежат компании и выходят из
+// неё только дивидендами.
+async function depositToCompany(username, ticker, rawAmount) {
+  const t = String(ticker || '').toUpperCase();
+  const amount = Number(rawAmount);
+  if (!Number.isFinite(amount) || amount < 0.01) throw new Error('Неверная сумма');
+  const company = await db.companies.findOne({ ticker: t });
+  if (!company) throw new Error('Компания не найдена');
+  const { canTrade } = require('./unions');
+  const access = await canTrade(username, t);
+  if (!access.ok) throw new Error(access.reason);
+  // Иначе заёмные деньги можно было бы спрятать в кассе и не вернуть бирже
+  if (await db.loans.findOne({ username, paid: { $ne: true } }))
+    throw new Error('Сначала погаси кредит');
+  const wallet = await db.wallets.findOne({ username });
+  if (!wallet || (wallet.usd || 0) < amount) throw new Error('Недостаточно USD');
 
-  for (const company of companies) {
-    const totalShares = await getCompanySupply(company.ticker);
-    if (!totalShares) continue;
+  await db.wallets.update({ username }, { $inc: { usd: -amount } });
+  await db.companies.update({ ticker: t }, { $inc: { cash: +amount } });
+  return db.companies.findOne({ ticker: t });
+}
 
-    const [walletsRaw, bots] = await Promise.all([
-      db.wallets.find({ [company.ticker]: { $gt: 0 }, username: { $ne: EXCHANGE_USERNAME } }),
-      db.bots.find({ [`held.${company.ticker}`]: { $gt: 0 } }),
-    ]);
-    // Резервы союзов (маркет-мейкер по вынесенным на биржу акциям) дивидендов не получают
-    const wallets = walletsRaw.filter(w => !w.username.startsWith('UNION_'));
-    if (!wallets.length && !bots.length) continue;
+// Ручная правка ГМом: плюс — внести, минус — изъять
+async function adjustCompanyCash(ticker, rawDelta) {
+  const t = String(ticker || '').toUpperCase();
+  const delta = Number(rawDelta);
+  if (!Number.isFinite(delta) || delta === 0) throw new Error('Неверная сумма');
+  const company = await db.companies.findOne({ ticker: t });
+  if (!company) throw new Error('Компания не найдена');
+  if ((company.cash || 0) + delta < 0) throw new Error(`В кассе только $${(company.cash || 0).toFixed(2)}`);
+  await db.companies.update({ ticker: t }, { $inc: { cash: delta } });
+  return db.companies.findOne({ ticker: t });
+}
 
-    let totalHeld = 0;
-    for (const w of wallets) totalHeld += w[company.ticker] || 0;
-    for (const b of bots)    totalHeld += (b.held && b.held[company.ticker]) || 0;
-    if (totalHeld <= 0) continue;
+// Перевод со счёта биржи в кассу. keep — сколько у биржи должно остаться.
+async function payFromExchange(ticker, amount, keep = 0) {
+  const exch = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
+  const pay  = Math.min(amount, (exch?.usd || 0) - keep);
+  if (!(pay > 0)) return;
+  await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: -pay } });
+  await db.companies.update({ ticker }, { $inc: { cash: +pay } });
+}
 
-    const perShare = company.revenuePerTick / totalHeld;
-    let paidOut = 0;
+// Вызывается после каждой сделки, когда комиссия уже на счёте биржи
+async function shareTradeFee(ticker, fee) {
+  if (!(fee > 0) || !(await db.companies.findOne({ ticker }))) return;
+  await payFromExchange(ticker, fee * COMPANY_FEE_SHARE);
+}
 
-    for (const w of wallets) {
-      const held = w[company.ticker] || 0;
-      if (held <= 0) continue;
-      const payout = round2(held * perShare);
-      if (payout <= 0) continue;
-      await db.wallets.update({ _id: w._id }, { $inc: { usd: payout } });
-      paidOut += payout;
-    }
-    for (const b of bots) {
-      const held = (b.held && b.held[company.ticker]) || 0;
-      if (held <= 0) continue;
-      const payout = round2(held * perShare);
-      if (payout <= 0) continue;
-      await db.bots.update({ _id: b._id }, { $inc: { usd: payout } });
-      paidOut += payout;
-    }
+// ── Раздача денег из кассы держателям акций ──────────────────────────────────
+// shareBase — на сколько акций делится сумма. Биржа и пулы DEX не получают
+// ничего. Возвращает, сколько выплачено на самом деле.
+async function payHolders(company, amount, shareBase, io) {
+  const t = company.ticker;
+  const [wallets, bots] = await Promise.all([
+    db.wallets.find({ [t]: { $gt: 0 }, username: { $ne: EXCHANGE_USERNAME } }),
+    db.bots.find({ [`held.${t}`]: { $gt: 0 } }),
+  ]);
+  const holders = [
+    // Старые резервные счета союзов — не держатели
+    ...wallets.filter(w => !w.username.startsWith('UNION_')).map(w => ({ col: db.wallets, id: w._id, shares: w[t], username: w.username })),
+    ...bots.map(b => ({ col: db.bots, id: b._id, shares: b.held[t] })),
+  ];
+  const held = holders.reduce((sum, h) => sum + h.shares, 0);
+  // Держателям не может достаться больше суммы, даже если ГМ уменьшил выпуск
+  const perShare = held > 0 ? amount / Math.max(shareBase || 0, held) : 0;
+  if (!(perShare > 0)) return { paid: 0, perShare: 0 };
 
-    if (paidOut > 0) {
-      const ev = {
-        ts: Date.now(),
-        text: `${company.name} (${company.ticker}) выплатила дивиденды держателям: $${paidOut.toFixed(2)}`,
-      };
-      await db.events.insert(ev);
-      if (io) io.emit('newEvent', ev);
-    }
+  let paid = 0;
+  for (const h of holders) {
+    const payout = h.shares * perShare;
+    await h.col.update({ _id: h.id }, { $inc: { usd: payout } });
+    paid += payout;
+    if (h.username && io) io.emit('walletUpdate', { username: h.username, wallet: await db.wallets.findOne({ _id: h.id }) });
   }
+  return { paid, perShare };
+}
+
+// ── Компании за один тик (вызывается из market.js#tick) ──────────────────────
+async function processCompanies(io) {
+  for (const company of await db.companies.find({})) {
+    if (company.revenuePerTick > 0)
+      await payFromExchange(company.ticker, company.revenuePerTick, SUBSIDY_MIN_RESERVE);
+
+    // Пока игра на паузе, тиков нет: пропущенные часы не навёрстываются
+    const now = Date.now();
+    if (now - (company.lastDividendAt || company.createdAt || 0) < DIVIDEND_PERIOD_MS) continue;
+    await db.companies.update({ ticker: company.ticker }, { $set: { lastDividendAt: now } });
+
+    const cash = (await db.companies.findOne({ ticker: company.ticker })).cash || 0;
+    if (cash * DIVIDEND_RATE < 0.01) continue;
+    // Делим на весь выпуск: часть, которая приходится на акции у биржи,
+    // остаётся в кассе
+    const supply = await getCompanySupply(company.ticker);
+    const { paid, perShare } = await payHolders(company, cash * DIVIDEND_RATE, supply, io);
+    if (!(paid > 0)) continue;
+    await db.companies.update({ ticker: company.ticker }, { $inc: { cash: -paid } });
+
+    const ev = {
+      ts: now,
+      text: `${company.name} (${company.ticker}) выплатила дивиденды: $${paid.toFixed(2)}, по $${perShare.toFixed(4)} на акцию`,
+    };
+    await db.events.insert(ev);
+    if (io) io.emit('newEvent', ev);
+  }
+}
+
+// ── Ликвидация: касса целиком уходит держателям, а без них — бирже ───────────
+// Вызывать до выкупа акций и после снятия ордеров.
+async function closeCompanyCash(ticker, io) {
+  const company = await db.companies.findOne({ ticker });
+  if (!company || !(company.cash > 0)) return 0;
+  const { paid } = await payHolders(company, company.cash, 0, io);
+  await db.companies.update({ ticker }, { $set: { cash: 0 } });
+  if (company.cash - paid > 0)
+    await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: company.cash - paid } });
+  return paid;
 }
 
 module.exports = {
@@ -192,5 +281,9 @@ module.exports = {
   updateCompany,
   deleteCompany,
   listCompanies,
-  payDividends,
+  depositToCompany,
+  adjustCompanyCash,
+  shareTradeFee,
+  processCompanies,
+  closeCompanyCash,
 };

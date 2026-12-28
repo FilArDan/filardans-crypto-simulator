@@ -1226,6 +1226,41 @@ function renderAssetHeader() {
   }
 }
 
+// ── КАССА КОМПАНИИ ───────────────────────────────────────────────────────────
+function renderCompanyCard() {
+  const c = lastCompanies.find(x => x.ticker === currentAsset);
+  document.getElementById('companyCard').classList.toggle('hidden', !c);
+  if (!c) return;
+  const set = (id, text) => { document.getElementById(id).textContent = text; };
+  const pool = c.cash * c.dividendRate;
+  const time = new Date(c.nextDividendAt).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
+  set('companyCash',  fmtRef(c.cash));
+  set('companyOwner', c.ownerNation);
+  set('companyNext',  `${fmtRef(pool)} в ${time}`);
+  set('companyMine',  fmtRef(c.supply > 0 ? pool * c.myShares / c.supply : 0));
+}
+
+async function refreshCompanies() {
+  const companies = await api('GET', '/api/companies');
+  if (Array.isArray(companies)) lastCompanies = companies;
+  renderCompanyCard();
+}
+
+document.getElementById('companyDepositForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err    = document.getElementById('companyError');
+  const input  = document.getElementById('companyDeposit');
+  const ticker = currentAsset;
+  const amount = parseFloat(input.value);
+  err.textContent = '';
+  if (!(amount > 0)) { err.textContent = 'Укажи сумму'; return; }
+  if (!confirm(`Внести ${fmtRef(amount)} в кассу ${ticker}?\nЗабрать взнос обратно нельзя.`)) return;
+  const res = await api('POST', '/api/company/deposit', { ticker, amount });
+  if (res.error) { err.textContent = res.error; return; }
+  input.value = '';
+  loadState();
+});
+
 function openAsset(ticker) {
   if (!ticker || !currentCoins.includes(ticker)) return;
   showView('assetView');
@@ -1243,6 +1278,8 @@ function openAsset(ticker) {
   loadOrderBook();
   loadTopHolders(ticker);
   renderExchangeReserve();
+  renderCompanyCard();
+  if (allCompanyTickers.includes(ticker)) refreshCompanies(); // касса могла вырасти
 }
 
 // Сколько актива реально можно купить прямо сейчас — фактический резерв
@@ -1778,7 +1815,7 @@ async function loadState() {
   renderTransferSelect(data.players);
   renderMarketNav();
   renderAssetList();
-  if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); }
+  if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); renderCompanyCard(); }
   if (myProfile.uiMode === 'simple') renderSimpleAssetList();
   renderLoanInfo(loanInfo);
   addPricePoint(data.prices);
@@ -1994,7 +2031,7 @@ socket.on('priceUpdate', p => {
 socket.on('marketStats', s => {
   marketStats = s;
   renderAssetList();
-  if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); }
+  if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); renderCompanyCard(); }
   if (currentTab === 'treemap') renderPlayerTreemap();
 });
 

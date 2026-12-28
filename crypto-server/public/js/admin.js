@@ -1144,7 +1144,7 @@ function renderCompanies() {
   if (hasUnsavedEdits(tbody)) return;
   tbody.dataset.dirty = '';
   if (!allCompanies.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--mu);padding:16px">Компаний пока нет. Основай через форму ниже.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--mu);padding:16px">Компаний пока нет. Основай через форму ниже.</td></tr>`;
     return;
   }
   const unionOptions = allUnions.map(u => `<option value="${u.code}">${u.code}</option>`).join('');
@@ -1167,6 +1167,7 @@ function renderCompanies() {
       <td>${accessBadge}</td>
       <td>$${fmt(c.price, priceDec(c.ticker))}</td>
       <td>$${fmt(mcap)}</td>
+      <td>$${fmt(c.cash)}</td>
       <td>
         <input type="number" class="coin-input" id="company-rev-${c.ticker}" value="${c.revenuePerTick}" min="0" step="any" style="width:90px">
       </td>
@@ -1176,7 +1177,12 @@ function renderCompanies() {
       </td>
     </tr>
     <tr>
-      <td colspan="8" style="padding-top:0">
+      <td colspan="9" style="padding-top:0">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0 10px">
+          <span class="lbl-inline">Изменить кассу ($, минус — изъять):</span>
+          <input type="number" class="coin-input" id="company-cash-${c.ticker}" step="any" placeholder="1000" style="width:110px">
+          <button class="btn btn-secondary btn-sm" onclick="changeCompanyCash('${c.ticker}')">Применить</button>
+        </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0 10px">
           <span class="lbl-inline">Иконка (URL):</span>
           <input type="url" class="coin-input" id="company-icon-${c.ticker}" value="${escapeAttr(c.icon || '')}" maxlength="500" placeholder="https://.../logo.png" style="width:220px">
@@ -1215,8 +1221,16 @@ async function saveCompanyParams(ticker) {
   await loadCompaniesData();
 }
 
+async function changeCompanyCash(ticker) {
+  const delta = parseFloat(document.getElementById(`company-cash-${ticker}`).value);
+  const res = await api('POST', '/api/admin/company/cash', { ticker, delta });
+  if (res.error) { alert(res.error); return; }
+  document.getElementById('companiesBody').dataset.dirty = '';
+  await loadCompaniesData();
+}
+
 async function deleteCompany(ticker) {
-  if (!confirm(`Ликвидировать компанию ${ticker}?\nАкции будут выкуплены у держателей по текущей рыночной цене.`)) return;
+  if (!confirm(`Ликвидировать компанию ${ticker}?\nКасса будет разделена между держателями, а их акции выкуплены по текущей рыночной цене.`)) return;
   const r   = await fetch(`/api/admin/company/${encodeURIComponent(ticker)}`, { method: 'DELETE' });
   const res = await r.json();
   if (res.error) { alert(res.error); return; }
@@ -1234,6 +1248,7 @@ document.getElementById('createCompanyForm').addEventListener('submit', async e 
     totalShares:    document.getElementById('newCompanyShares').value,
     startPrice:     document.getElementById('newCompanyPrice').value,
     statePct:       document.getElementById('newCompanyStatePct').value,
+    startCapital:   document.getElementById('newCompanyCapital').value,
     revenuePerTick: document.getElementById('newCompanyRevenue').value,
     vol:            parseFloat(document.getElementById('newCompanyVol').value) / 100,
     icon:           document.getElementById('newCompanyIcon').value.trim() || undefined,

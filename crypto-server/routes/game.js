@@ -8,7 +8,10 @@ const {
   placeOrder, cancelOrder, listUserOrders, getOrderBook,
   cancelOrdersForCoin, cancelOrdersForUser, MAX_OPEN_ORDERS,
 } = require('../game/orders');
-const { createCompany, updateCompany, deleteCompany, listCompanies } = require('../game/companies');
+const {
+  createCompany, updateCompany, deleteCompany, listCompanies,
+  depositToCompany, adjustCompanyCash, shareTradeFee, closeCompanyCash,
+} = require('../game/companies');
 const {
   createUnion, addMember, removeMember, addBotMember, removeBotMember, deleteUnion,
   addCompanyUnionListing, removeCompanyUnionListing,
@@ -290,6 +293,7 @@ router.post('/trade', auth, async (req, res) => {
       // Игрок платит USD → биржа; биржа отдаёт монеты → игрок
       await db.wallets.update({ username: req.session.username }, { $inc: { usd: -cost,   [coin]: +amount } });
       await db.wallets.update({ username: reserveAccount },       { $inc: { usd: +cost,   [coin]: -amount } });
+      await shareTradeFee(coin, feeAmount);
       require('../game/volume').recordTrade(coin, baseValue);
 
       await applyTradePressure(coin, amount, 'buy');
@@ -321,6 +325,7 @@ router.post('/trade', auth, async (req, res) => {
       // Игрок отдаёт монеты → биржа; биржа платит USD → игрок
       await db.wallets.update({ username: req.session.username }, { $inc: { usd: +proceeds, [coin]: -amount } });
       await db.wallets.update({ username: reserveAccount },       { $inc: { usd: -proceeds, [coin]: +amount } });
+      await shareTradeFee(coin, feeAmount);
       require('../game/volume').recordTrade(coin, baseValue);
 
       await applyTradePressure(coin, amount, 'sell');
@@ -1101,6 +1106,9 @@ router.delete('/admin/coin/:ticker', auth, adminOnly, async (req, res) => {
   try {
     const ticker = (req.params.ticker || '').toUpperCase();
     const io = req.app.get('io');
+    // Иначе касса компании пропала бы вместе с тикером
+    if (await db.companies.findOne({ ticker }))
+      return res.status(400).json({ error: `${ticker} — компания, ликвидируй её в разделе «Компании»` });
     const removed = await buybackAndRemoveAsset(ticker, io);
     if (!removed) return res.status(404).json({ error: 'Монета не найдена' });
     const allCoinsNew   = await getAllCoins();
@@ -1149,16 +1157,32 @@ router.post('/admin/company/params', auth, adminOnly, async (req, res) => {
   } catch(e) { res.status(400).json({ error: e.message }); }
 });
 
+router.post('/admin/company/cash', auth, adminOnly, async (req, res) => {
+  try {
+    const { ticker, delta } = req.body;
+    const company = await adjustCompanyCash(ticker, delta);
+    const ev = {
+      ts: Date.now(),
+      text: `Админ ${delta > 0 ? 'внёс в кассу' : 'изъял из кассы'} ${company.ticker} $${Math.abs(delta).toFixed(2)}`,
+    };
+    await db.events.insert(ev);
+    req.app.get('io').emit('newEvent', ev);
+    res.json({ ok: true, cash: company.cash });
+  } catch(e) { res.status(400).json({ error: e.message }); }
+});
+
 router.delete('/admin/company/:ticker', auth, adminOnly, async (req, res) => {
   try {
     const ticker = (req.params.ticker || '').toUpperCase();
     const io = req.app.get('io');
+    await cancelOrdersForCoin(ticker, io); // акции из ордеров тоже участвуют в разделе кассы
+    const shared = await closeCompanyCash(ticker, io);
     const removed = await buybackAndRemoveAsset(ticker, io);
     if (!removed) return res.status(404).json({ error: 'Компания не найдена' });
     await deleteCompany(ticker);
     const allCoinsNew   = await getAllCoins();
     const updatedPrices = await getAllPrices();
-    const ev = { ts: Date.now(), text: `Админ ликвидировал компанию: ${ticker}` };
+    const ev = { ts: Date.now(), text: `Админ ликвидировал компанию: ${ticker}${shared > 0 ? `, касса $${shared.toFixed(2)} разделена между держателями` : ''}` };
     await db.events.insert(ev);
     io.emit('newEvent', ev);
     io.emit('priceUpdate', updatedPrices);
@@ -1173,6 +1197,20 @@ router.get('/companies', auth, async (req, res) => {
     const prices = await getAllPrices();
     res.json(await listCompanies(prices, req.session.username));
   } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post('/company/deposit', auth, async (req, res) => {
+  try {
+    const { username } = req.session;
+    const amount  = Number(req.body.amount);
+    const company = await depositToCompany(username, req.body.ticker, amount);
+    const io = req.app.get('io');
+    const ev = { ts: Date.now(), text: `${username} внёс $${amount.toFixed(2)} в кассу ${company.name} (${company.ticker})` };
+    await db.events.insert(ev);
+    io.emit('newEvent', ev);
+    await emitPlayersUpdate(io);
+    res.json({ ok: true, cash: company.cash });
+  } catch(e) { res.status(400).json({ error: e.message }); }
 });
 
 router.post('/admin/company/listing', auth, adminOnly, async (req, res) => {

@@ -1,6 +1,7 @@
 /* ===== МИРОВОЙ БАНК — кредитная механика межгосударственного рынка ===== */
 const { db, getAllCoins, EXCHANGE_USERNAME } = require('../db');
 const { quoteTrade } = require('./pricing');
+const { shareTradeFee } = require('./companies');
 
 const BASE_RATE        = 0.002;   // 0.2%/цикл базовая ключевая ставка
 const MIN_RATE         = 0.0005;  // 0.05%/цикл минимум
@@ -108,6 +109,7 @@ async function executeDefault(username, wallet, loanDue, prices, coins, io) {
       // Монеты переходят к бирже, биржа платит игроку USD (минус комиссия)
       await db.wallets.update({ username },            { $set:  { [coin]: 0 } });
       await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: +amt, usd: -coinProceeds } });
+      await shareTradeFee(coin, amt * avgPrice * FEE);
       await db.prices.update({ coin }, { $set: { price: endPrice } });
       prices[coin] = endPrice;
     }

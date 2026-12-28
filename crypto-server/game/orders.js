@@ -13,6 +13,7 @@
  *  • Исполнение всегда по цене не хуже лимита: разница возвращается игроку.
  */
 const { db, getAllCoins, DEFAULT_SPREAD } = require('../db');
+const { shareTradeFee } = require('./companies');
 const { impactFactor, cleanPrice, quoteTrade, amountForProceeds, amountToPrice } = require('./pricing');
 
 const TRADE_FEE       = 0.004;   // 0.4% комиссия (синхронизировано с routes/game.js)
@@ -101,6 +102,7 @@ async function settleP2P(bid, ask, qty, execPrice, coin, reserveAccount) {
 
   // Комиссии обеих сторон — маркет-мейкеру этого тикера (бирже или резерву союза)
   await db.wallets.update({ username: reserveAccount }, { $inc: { usd: +(feeBuy + feeSell) } });
+  await shareTradeFee(coin, feeBuy + feeSell);
 
   require('./volume').recordTrade(coin, gross);
   await nudgePriceTowardTrade(coin, execPrice, qty);
@@ -121,6 +123,8 @@ async function settleWithExchange(order, qty, execPrice, coin, reserveAccount) {
     await db.wallets.update({ username: order.username },   { $inc: { usd: +(gross - fee) } });
     await db.wallets.update({ username: reserveAccount },   { $inc: { usd: -(gross - fee), [coin]: +qty } });
   }
+
+  await shareTradeFee(coin, fee);
 
   order.filled += qty;
   order.execUsd = (order.execUsd || 0) + gross;

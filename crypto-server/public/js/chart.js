@@ -311,7 +311,7 @@ function toLwcTime(ts) {
 function formatTickTime(ts) {
   const d = new Date(ts);
   const isOld = Date.now() - ts > 24 * 60 * 60 * 1000;
-  return d.toLocaleString('ru-RU', isOld
+  return d.toLocaleString(LOCALE, isOld
     ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }
     : { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
@@ -479,10 +479,10 @@ function createChartInstance() {
         // заканчивается один день и начинается следующий.
         if (tickMarkType === LightweightCharts.TickMarkType.Year) return d.getFullYear().toString();
         if (tickMarkType === LightweightCharts.TickMarkType.Month) {
-          return d.toLocaleDateString('ru-RU', { month: 'short' });
+          return d.toLocaleDateString(LOCALE, { month: 'short' });
         }
         if (tickMarkType === LightweightCharts.TickMarkType.DayOfMonth) {
-          return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+          return d.toLocaleDateString(LOCALE, { day: '2-digit', month: '2-digit' });
         }
         return `${hh}:${mm}`;
       },
@@ -543,7 +543,7 @@ function createSeriesForCoin(c) {
   const visible = c === selectedCoin;
   const priceFormat = {
     type: 'custom',
-    formatter: (v) => 'USC ' + Number(v).toLocaleString('ru', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    formatter: (v) => 'USC ' + Number(v).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
   };
 
   if (chartMode === 'candles') {
@@ -656,7 +656,7 @@ function updateInfoLabel() {
   const hist = getHistory(selectedCoin);
   const last = hist.length ? hist[hist.length - 1] : null;
   info.textContent = last != null
-    ? `${selectedCoin} · USC ${Number(last.price).toLocaleString('ru',{minimumFractionDigits:2,maximumFractionDigits:2})} · ${hist.length} тиков`
+    ? `${selectedCoin} · USC ${Number(last.price).toLocaleString(LOCALE,{minimumFractionDigits:2,maximumFractionDigits:2})} · ${hist.length} тиков`
     : `${selectedCoin} · ожидание данных…`;
 }
 
@@ -678,7 +678,7 @@ function setupTooltip(container, dark, gc) {
   tooltipEl.style.border     = `1px solid ${gc}`;
   tooltipEl.style.boxShadow  = '0 4px 12px rgba(0,0,0,.15)';
 
-  const fmtPrice = v => Number(v).toLocaleString('ru', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtPrice = v => Number(v).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   function renderLegend(param) {
     const hovering = !!(param && param.point && param.time);

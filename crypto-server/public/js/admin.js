@@ -167,7 +167,7 @@ async function api(method, path, body) {
 }
 
 function fmt(n, dec = 2) {
-  return Number(n || 0).toLocaleString('ru', {
+  return Number(n || 0).toLocaleString(LOCALE, {
     minimumFractionDigits: dec,
     maximumFractionDigits: dec
   });
@@ -382,7 +382,7 @@ async function loadInvites() {
       <td style="white-space:nowrap">${INVITE_STATUS[inv.status]}</td>
       <td>${inv.usesLeft} из ${inv.maxUses}</td>
       <td>${fmt(inv.startUsd, 0)}</td>
-      <td style="white-space:nowrap">${new Date(inv.expiresAt).toLocaleDateString('ru')}</td>
+      <td style="white-space:nowrap">${new Date(inv.expiresAt).toLocaleDateString(LOCALE)}</td>
       <td>${inv.usedBy.map(u => escapeAttr(u.username)).join(', ') || '—'}</td>
       <td style="white-space:nowrap">${active ? `
         <button class="btn btn-secondary btn-sm" onclick="copyInvite(this,'${escapeAttr(inv.code)}')">🔗 Ссылка</button>
@@ -1309,7 +1309,7 @@ async function loadContracts() {
     <td>$${fmt(c.deposit)}</td>
     <td>${CONTRACT_STATUS[c.status]}
       ${c.type === 'supply' && c.executor ? `<div class="lbl-inline">сдано ${fmt(c.delivered)} из ${fmt(c.amount)} ${c.coin}</div>` : ''}
-      ${c.status === 'active' ? `<div class="lbl-inline">до ${new Date(c.deadline).toLocaleString('ru', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
+      ${c.status === 'active' ? `<div class="lbl-inline">до ${new Date(c.deadline).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
     </td>
     <td style="white-space:nowrap">${['active', 'review'].includes(c.status) ? button(c, 'done', 'Засчитать', 'btn-ok') + ' ' + button(c, 'failed', 'Провал', 'btn-dan') : ''}
       ${['open', 'active', 'review'].includes(c.status) ? button(c, 'cancelled', 'Снять', 'btn-secondary') : ''}</td>

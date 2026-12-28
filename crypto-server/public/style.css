@@ -69,6 +69,7 @@ input:focus,select:focus{border-color:var(--pri);}
 .btn-sm{padding:7px 14px;font-size:13px;width:auto!important;}
 .tbtn{min-width:40px;min-height:40px;border:1px solid var(--bd);background:var(--sf);border-radius:12px;padding:0 12px;font-size:16px;transition:background .15s;}
 .tbtn:hover{background:var(--sf2);}
+.lang-select{width:auto;padding:8px 10px;font-size:13px;align-self:center;}
 
 /* ===== APP SHELL ===== */
 .app{max-width:1320px;margin:0 auto;padding:16px 20px;}

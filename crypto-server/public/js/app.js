@@ -58,7 +58,7 @@ function fmtCompact(n) {
   for (const [div, suf] of units) {
     if (abs >= div) {
       const rounded = Math.round((abs / div) * 100) / 100; // до 2 знаков, без хвостовых нулей
-      return `${sign}${rounded.toLocaleString('ru', { maximumFractionDigits: 2 })} ${suf}`;
+      return `${sign}${rounded.toLocaleString(LOCALE, { maximumFractionDigits: 2 })} ${suf}`;
     }
   }
   return sign + fmt(abs, 0);
@@ -108,7 +108,7 @@ async function api(method, path, body) {
 }
 
 function fmt(n, dec = 2) {
-  return Number(n || 0).toLocaleString('ru', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  return Number(n || 0).toLocaleString(LOCALE, { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
 
 function showApp(username, profile) {
@@ -447,7 +447,7 @@ function addNotification(ev) {
 
 function notifItemHtml(ev) {
   const t = new Date(ev.ts);
-  const time = t.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const time = t.toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   return `<div class="feed-item"><span>${escapeAttr(ev.text)}</span><span class="feed-time">${time}</span></div>`;
 }
 
@@ -966,7 +966,7 @@ async function loadAmmChart(ticker) {
 
   if (Array.isArray(cexHist) && cexHist.length) {
     const cexSeries = chart.addSeries(LightweightCharts.LineSeries, {
-      color: '#d163a7', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, title: 'CEX (официальная биржа)',
+      color: '#d163a7', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, title: tr('CEX (официальная биржа)'),
     });
     cexSeries.setData(toLwcPoints(cexHist));
   }
@@ -1250,7 +1250,7 @@ function renderCompanies() {
     }
     const set  = (field, text) => { card.querySelector(`[data-f=${field}]`).textContent = text; };
     const pool = c.cash * c.dividendRate;
-    const time = new Date(c.nextDividendAt).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
+    const time = new Date(c.nextDividendAt).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
     set('title',  `${c.name} (${c.ticker})`);
     set('cash',   fmtRef(c.cash));
     set('owner',  c.ownerNation);
@@ -1288,7 +1288,7 @@ function renderStock(company, box) {
     return row;
   }));
 }
-function fmtAmount(n) { return Number(n || 0).toLocaleString('ru', { maximumFractionDigits: 4 }); }
+function fmtAmount(n) { return Number(n || 0).toLocaleString(LOCALE, { maximumFractionDigits: 4 }); }
 
 async function refreshCompanies() {
   const [companies, contracts] = await Promise.all([api('GET', '/api/companies'), api('GET', '/api/contracts')]);

@@ -17,10 +17,23 @@ const {
 } = require('../game/unions');
 const { getMarketStats } = require('../game/marketStats');
 const amm = require('../game/amm');
+const { quoteTrade, impactFactor } = require('../game/pricing');
+const { withMoneyLock } = require('../game/lock');
 const registration = require('../game/registration');
 
 const TRADE_FEE = 0.004;   // 0.4% комиссия
 // Спред теперь по-активно (db.prices[coin].spread, дефолт — DEFAULT_SPREAD из db.js)
+
+// Все изменяющие запросы этого файла выполняются по одному (см. game/lock.js).
+// Замок держим, пока не закончит сам обработчик, а не до закрытия соединения:
+// иначе его можно было бы снять, оборвав запрос.
+for (const method of ['post', 'delete']) {
+  const register = router[method].bind(router);
+  router[method] = (path, ...handlers) => {
+    const handler = handlers.pop();
+    return register(path, ...handlers, (req, res, next) => withMoneyLock(() => handler(req, res, next)));
+  };
+}
 
 function auth(req, res, next) {
   if (!req.session.username) return res.status(401).json({ error: 'Не авторизован' });
@@ -45,6 +58,12 @@ async function getBasePrices() {
   const obj  = {};
   docs.forEach(d => { obj[d.coin] = d.basePrice != null ? d.basePrice : d.price; });
   return obj;
+}
+
+// Чувствительность цены к объёму сделки (k из game/pricing.js) — для подсказок
+async function getPriceImpacts() {
+  const docs = await db.prices.find({});
+  return Object.fromEntries(docs.map(d => [d.coin, impactFactor(d)]));
 }
 
 // Спред у каждого актива — задаётся ГМом точечно (по умолчанию общий
@@ -176,6 +195,7 @@ router.get('/state', auth, async (req, res) => {
     const prices     = await getAllPrices();
     const basePrices = await getBasePrices();
     const spreads    = await getSpreads();
+    const priceImpacts = await getPriceImpacts();
     const wallet     = await db.wallets.findOne({ username: req.session.username });
     const loans      = await db.loans.find({ username: req.session.username, paid: { $ne: true } });
     const events     = await db.events.find({}).sort({ ts: -1 }).limit(25);
@@ -218,7 +238,7 @@ router.get('/state', auth, async (req, res) => {
     const marketStats    = await getMarketStats();
 
     res.json({
-      prices, basePrices, spreads, wallet, loans, events, players, coins: allCoins, paused,
+      prices, basePrices, spreads, priceImpacts, wallet, loans, events, players, coins: allCoins, paused,
       tradeFee: TRADE_FEE,
       openOrders:  orders.open.length,
       lockedUsd:   orders.lockedUsd,
@@ -249,12 +269,12 @@ router.post('/trade', auth, async (req, res) => {
     const priceDoc       = await db.prices.findOne({ coin });
     const wallet         = await db.wallets.findOne({ username: req.session.username });
     const exchangeWallet = await db.wallets.findOne({ username: reserveAccount });
-    const midPrice       = priceDoc.price;
+    const avgPrice       = quoteTrade(priceDoc, amount, action === 'buy' ? 'buy' : 'sell').avgPrice;
     const spread         = priceDoc.spread > 0 ? priceDoc.spread : DEFAULT_SPREAD;
     const io             = req.app.get('io');
 
     if (action === 'buy') {
-      const askPrice  = midPrice * (1 + spread);
+      const askPrice  = avgPrice * (1 + spread);
       const baseValue = askPrice * amount;
       const feeAmount = baseValue * TRADE_FEE;
       const cost      = baseValue + feeAmount;
@@ -272,7 +292,7 @@ router.post('/trade', auth, async (req, res) => {
       await db.wallets.update({ username: reserveAccount },       { $inc: { usd: +cost,   [coin]: -amount } });
       require('../game/volume').recordTrade(coin, baseValue);
 
-      const newCoinPrice  = await applyTradePressure(coin, amount, action);
+      await applyTradePressure(coin, amount, 'buy');
       const updatedPrices = await getAllPrices();
       const updated       = await db.wallets.findOne({ username: req.session.username });
       const txt = `${req.session.username} купил ${amount} ${coin} за $${cost.toFixed(2)} (ask: $${askPrice.toFixed(4)}, комиссия: $${feeAmount.toFixed(2)})`;
@@ -285,7 +305,7 @@ router.post('/trade', auth, async (req, res) => {
       res.json({ wallet: updated, prices: updatedPrices });
 
     } else {
-      const bidPrice  = midPrice * (1 - spread);
+      const bidPrice  = avgPrice * (1 - spread);
       const baseValue = bidPrice * amount;
       const feeAmount = baseValue * TRADE_FEE;
       const proceeds  = baseValue - feeAmount;
@@ -303,7 +323,7 @@ router.post('/trade', auth, async (req, res) => {
       await db.wallets.update({ username: reserveAccount },       { $inc: { usd: -proceeds, [coin]: +amount } });
       require('../game/volume').recordTrade(coin, baseValue);
 
-      const newCoinPrice  = await applyTradePressure(coin, amount, action);
+      await applyTradePressure(coin, amount, 'sell');
       const updatedPrices = await getAllPrices();
       const updated       = await db.wallets.findOne({ username: req.session.username });
       const txt = `${req.session.username} продал ${amount} ${coin} за $${proceeds.toFixed(2)} (bid: $${bidPrice.toFixed(4)}, комиссия: $${feeAmount.toFixed(2)})`;
@@ -403,7 +423,7 @@ router.get('/loan/info', auth, async (req, res) => {
     const maxLoan = Math.floor(portVal * MAX_LOAN_RATIO);
     const loan    = await db.loans.findOne({ username: req.session.username, paid: { $ne: true } });
     const marginRatio = loan ? computeMarginRatio(wallet, prices, coins, loan.due) : 0;
-    res.json({ loan: loan || null, rate, maxLoan, portVal, marginThreshold: MARGIN_THRESHOLD, marginRatio });
+    res.json({ loan: loan || null, rate: loan && loan.defaulted ? 0 : rate, maxLoan, portVal, marginThreshold: MARGIN_THRESHOLD, marginRatio });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 

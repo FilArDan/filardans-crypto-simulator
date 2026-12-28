@@ -8,19 +8,16 @@
  *  • Матчинг двухступенчатый:
  *      1) P2P — встречные ордера игроков (приоритет цена → время);
  *      2) остаток исполняется об биржу (EXCHANGE) по рыночной цене со спредом,
- *         если лимит игрока это позволяет и у биржи хватает запаса.
+ *         если лимит игрока это позволяет и у биржи хватает запаса. Исполняется
+ *         ровно столько, чтобы цена не ушла за лимит (см. game/pricing.js).
  *  • Исполнение всегда по цене не хуже лимита: разница возвращается игроку.
  */
-const { db, getAllCoins, DEFAULT_SPREAD, DEFAULT_LIQUIDITY } = require('../db');
+const { db, getAllCoins, DEFAULT_SPREAD } = require('../db');
+const { impactFactor, cleanPrice, quoteTrade, amountForProceeds, amountToPrice } = require('./pricing');
 
 const TRADE_FEE       = 0.004;   // 0.4% комиссия (синхронизировано с routes/game.js)
 const MAX_OPEN_ORDERS = 20;      // максимум активных ордеров на игрока
 const QTY_EPS         = 1e-9;    // порог «нулевого» остатка по объёму
-
-async function spreadFor(coin) {
-  const doc = await db.prices.findOne({ coin });
-  return doc && doc.spread > 0 ? doc.spread : DEFAULT_SPREAD;
-}
 
 function remaining(order) {
   return Math.max(0, (order.amount || 0) - (order.filled || 0));
@@ -76,15 +73,11 @@ async function nudgePriceTowardTrade(coin, execPrice, qty) {
   const diff = execPrice - doc.price;
   if (diff === 0) return;
 
-  const liquidity = doc.liquidity > 0 ? doc.liquidity : DEFAULT_LIQUIDITY;
-  const rawImpact = (qty / doc.supply) * 100;
-  const impact    = Math.min(Math.log1p(rawImpact) * (0.015 / liquidity), 0.20);
-  const maxStep   = doc.price * impact;
+  const maxStep = doc.price * Math.min(impactFactor(doc) * qty, 0.20);
   if (maxStep <= 0) return;
 
   const delta    = Math.sign(diff) * Math.min(Math.abs(diff), maxStep);
-  const { roundPrice } = require('./market');
-  const newPrice = roundPrice(Math.max(0.0001, doc.price + delta));
+  const newPrice = cleanPrice(doc.price + delta);
   await db.prices.update({ coin }, { $set: { price: newPrice } });
 }
 
@@ -189,26 +182,24 @@ async function matchCoin(coin, marketPrice, fills) {
   // ── 2. Остаток — об биржу по рыночной цене ─────────────────────────────────
   let price = marketPrice;
   if (Number.isFinite(price) && price > 0) {
-    const spread = await spreadFor(coin);
     const rest = [...bids, ...asks].filter(o => remaining(o) > QTY_EPS);
     for (const order of rest) {
       const exch = await db.wallets.findOne({ username: reserveAccount });
-      if (!exch) break;
+      const doc  = await db.prices.findOne({ coin }); // цену могли сдвинуть сделки выше
+      if (!exch || !doc) break;
+      const spread = doc.spread > 0 ? doc.spread : DEFAULT_SPREAD;
+      const spreadMult = order.side === 'buy' ? 1 + spread : 1 - spread;
 
-      let qty = 0, execPrice = 0;
+      // Пока цена со спредом не дойдёт до лимита ордера
+      let qty = Math.min(remaining(order), amountToPrice(doc, order.price / spreadMult, order.side));
       if (order.side === 'buy') {
-        execPrice = price * (1 + spread);
-        if (execPrice > order.price) continue;               // рынок дороже лимита
-        qty = Math.min(remaining(order), exch[coin] || 0);   // запас биржи
+        qty = Math.min(qty, exch[coin] || 0);                // запас биржи
       } else {
-        execPrice = price * (1 - spread);
-        if (execPrice < order.price) continue;               // рынок дешевле лимита
-        const affordable = execPrice > 0
-          ? Math.max(0, exch.usd || 0) / (execPrice * (1 - TRADE_FEE))
-          : 0;
-        qty = Math.min(remaining(order), affordable);
+        const budget = Math.max(0, exch.usd || 0) / (spreadMult * (1 - TRADE_FEE));
+        qty = Math.min(qty, amountForProceeds(doc, budget)); // деньги биржи
       }
       if (qty <= QTY_EPS) continue;
+      const execPrice = quoteTrade(doc, qty, order.side).avgPrice * spreadMult;
 
       const gross = await settleWithExchange(order, qty, execPrice, coin, reserveAccount);
       trackFill(fills, order, qty, gross);

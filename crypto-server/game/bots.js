@@ -1,6 +1,7 @@
 /* ===== СЕРВЕРНЫЕ БОТЫ (порт из singleplayer/js/bots.js) ===== */
 
 const { db, EXCHANGE_USERNAME } = require('../db');
+const { quoteTrade, amountForBudget } = require('./pricing');
 
 // Была рассинхронизирована с TRADE_FEE в game.js/orders.js (0.004) — боты
 // торгуют почти на каждом тике и составляют основной объём сделок, поэтому
@@ -74,6 +75,47 @@ function getAvgPrice(coin, n) {
   return slice.reduce((s, p) => s + p, 0) / slice.length;
 }
 
+// Сделки бота с биржей. Возвращают false, если сделка не состоялась (не хватает
+// денег у бота, монет или денег у биржи). prices обновляется новой ценой.
+async function botBuy(bot, coin, spend, prices) {
+  const cost = spend * (1 + FEE);
+  if (cost > bot.usd) return false;
+  const doc = await db.prices.findOne({ coin });
+  if (!doc || !(doc.price > 0)) return false;
+  const amt = amountForBudget(doc, spend);
+
+  const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
+  if (!exchWallet || (exchWallet[coin] || 0) < amt) return false;
+
+  const prevTotal = (bot.held[coin] || 0) * (bot.avgP[coin] || 0);
+  bot.usd -= cost;
+  bot.held[coin] = (bot.held[coin] || 0) + amt;
+  bot.avgP[coin] = (prevTotal + spend) / bot.held[coin];
+  await syncExchange('buy', cost, coin, amt);
+  prices[coin] = await applyTP(coin, amt, 'buy');
+  return true;
+}
+
+async function botSell(bot, coin, wantAmt, prices) {
+  const held = bot.held[coin] || 0;
+  // Пыль не обнуляем, а продаём вместе с остальным — иначе монеты исчезали бы
+  const amt = held - wantAmt < 0.0001 ? held : wantAmt;
+  const doc = await db.prices.findOne({ coin });
+  if (!(amt > 0) || !doc || !(doc.price > 0)) return false;
+  const proceeds = amt * quoteTrade(doc, amt, 'sell').avgPrice * (1 - FEE);
+
+  // Проверяем резерв USD у биржи — без этого её касса может уйти в минус
+  const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
+  if (!exchWallet || (exchWallet.usd || 0) < proceeds) return false;
+
+  bot.usd += proceeds;
+  bot.held[coin] = held - amt;
+  if (bot.held[coin] === 0) bot.avgP[coin] = 0;
+  await syncExchange('sell', proceeds, coin, amt);
+  prices[coin] = await applyTP(coin, amt, 'sell');
+  return true;
+}
+
 async function applyTP(coin, amt, action) {
   const { applyTradePressure } = require('./market');
   return applyTradePressure(coin, amt, action);
@@ -139,12 +181,15 @@ async function executeBotDefault(botName, bot, loanDue, prices, io) {
   let proceeds = 0;
   const held = { ...(bot.held || {}) };
   for (const [coin, amt] of Object.entries(held)) {
-    const price = prices[coin] || 0;
-    if (amt > 0 && price > 0) {
-      const coinProceeds = amt * price * (1 - FEE);
+    const doc = amt > 0 ? await db.prices.findOne({ coin }) : null;
+    if (doc && doc.price > 0) {
+      const { avgPrice, endPrice } = quoteTrade(doc, amt, 'sell');
+      const coinProceeds = amt * avgPrice * (1 - FEE);
       proceeds += coinProceeds;
       held[coin] = 0;
       await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: +amt, usd: -coinProceeds } });
+      await db.prices.update({ coin }, { $set: { price: endPrice } });
+      prices[coin] = endPrice;
     }
   }
   const usdAfterSale = (Number(bot.usd) || 0) + proceeds;
@@ -175,7 +220,8 @@ async function executeBotDefault(botName, bot, loanDue, prices, io) {
 }
 
 /**
- * Начисляет проценты по кредитам ботов и пополняет казну банка.
+ * Начисляет проценты по кредитам ботов: они увеличивают долг, а биржа получает
+ * их при погашении (см. bank.js#accrueInterest).
  * Вызывается из botTick() после всех сделок. Если долговая нагрузка бота
  * (due / портфель) достигает MARGIN_THRESHOLD — как и у игрока — бот уходит
  * в принудительный дефолт вместо бесконечно растущего необслуживаемого долга.
@@ -190,8 +236,6 @@ async function accrueBotsInterest(prices, io) {
     const interest = loan.due * (loan.rate || BOT_LOAN_RATE);
     const newDue   = loan.due + interest;
     await db.loans.update({ _id: loan._id }, { $set: { due: newDue } });
-    // Банк получает проценты в казну
-    await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: interest } });
 
     const botDoc = await db.bots.findOne({ name: loan.username });
     if (!botDoc) continue;
@@ -243,7 +287,8 @@ async function forceBotUnfreeze(coin, prices, io) {
   const price = prices[coin] || 0;
   const amt   = biggest.held * FROZEN_UNFREEZE_SELL_FRACTION;
   if (amt <= 0 || price <= 0) return prices[coin];
-  const proceeds = amt * price * (1 - FEE);
+  const doc = await db.prices.findOne({ coin });
+  const proceeds = amt * quoteTrade(doc, amt, 'sell').avgPrice * (1 - FEE);
 
   // Как и в обычной продаже бота — не уводим кассу биржи в минус.
   const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
@@ -285,34 +330,10 @@ async function bullTick(bot, coins, prices) {
     const urgency = belowBase ? 1.5 : 1.0;
     const spend = Math.min(bot.usd, bot.usd * (0.30 + Math.random() * 0.30) * urgency);
     if (spend < 1) return;
-    const amt  = spend / price;
-    const cost = amt * price * (1 + FEE);
-    if (cost > bot.usd) return;
-
-    // Проверяем запас биржи
-    const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-    if (!exchWallet || (exchWallet[coin] || 0) < amt) return;
-
-    const prevTotal = (bot.held[coin] || 0) * (bot.avgP[coin] || 0);
-    bot.usd -= cost;
-    bot.held[coin] = (bot.held[coin] || 0) + amt;
-    bot.avgP[coin] = (prevTotal + amt * price) / bot.held[coin];
-    await syncExchange('buy', cost, coin, amt);
-    prices[coin] = await applyTP(coin, amt, 'buy');
+    await botBuy(bot, coin, spend, prices);
   } else if (price > avgLong * 1.03 && (bot.held[coin] || 0) > 0 && roll < 0.80) {
     const frac     = 0.50 + Math.random() * 0.40;
-    const amt      = (bot.held[coin] || 0) * frac;
-    const proceeds = amt * price * (1 - FEE);
-
-    // Проверяем резерв USD у биржи — без этого казна может уйти в минус
-    const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-    if (!exchWallet || (exchWallet.usd || 0) < proceeds) return;
-
-    bot.usd += proceeds;
-    bot.held[coin] -= amt;
-    if (bot.held[coin] < 0.0001) bot.held[coin] = 0;
-    await syncExchange('sell', proceeds, coin, amt);
-    prices[coin] = await applyTP(coin, amt, 'sell');
+    await botSell(bot, coin, bot.held[coin] * frac, prices);
   }
 }
 
@@ -333,34 +354,10 @@ async function foxTick(bot, coins, prices) {
   if ((belowAvg || belowBase) && roll < 0.60) {
     const spend = bot.usd * (0.02 + Math.random() * 0.06);
     if (spend < 1) return;
-    const amt  = spend / price;
-    const cost = amt * price * (1 + FEE);
-    if (cost > bot.usd) return;
-
-    // Проверяем запас биржи
-    const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-    if (!exchWallet || (exchWallet[coin] || 0) < amt) return;
-
-    const prevTotal = (bot.held[coin] || 0) * (bot.avgP[coin] || 0);
-    bot.usd -= cost;
-    bot.held[coin] = (bot.held[coin] || 0) + amt;
-    bot.avgP[coin] = (prevTotal + amt * price) / bot.held[coin];
-    await syncExchange('buy', cost, coin, amt);
-    prices[coin] = await applyTP(coin, amt, 'buy');
+    await botBuy(bot, coin, spend, prices);
   } else if (price > avgLong * 1.05 && (bot.held[coin] || 0) > 0 && roll < 0.50) {
     const frac     = 0.10 + Math.random() * 0.20;
-    const amt      = (bot.held[coin] || 0) * frac;
-    const proceeds = amt * price * (1 - FEE);
-
-    // Проверяем резерв USD у биржи — без этого казна может уйти в минус
-    const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-    if (!exchWallet || (exchWallet.usd || 0) < proceeds) return;
-
-    bot.usd += proceeds;
-    bot.held[coin] -= amt;
-    if (bot.held[coin] < 0.0001) bot.held[coin] = 0;
-    await syncExchange('sell', proceeds, coin, amt);
-    prices[coin] = await applyTP(coin, amt, 'sell');
+    await botSell(bot, coin, bot.held[coin] * frac, prices);
   }
 }
 
@@ -376,19 +373,9 @@ async function crocRaiseCash(bot, coin, prices) {
   const held = bot.held[coin] || 0;
   if (held <= 0 || bot.usd >= botPortfolioValue(bot, prices) * CROC_MIN_CASH_SHARE) return false;
 
-  const amt      = held * (0.10 + Math.random() * 0.10);
-  const proceeds = amt * prices[coin] * (1 - FEE);
-  if (proceeds < 1) return false;
-
-  // Как и в остальных продажах — не уводим кассу биржи в минус
-  const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-  if (!exchWallet || (exchWallet.usd || 0) < proceeds) return false;
-
-  bot.usd += proceeds;
-  bot.held[coin] = held - amt;
-  await syncExchange('sell', proceeds, coin, amt);
-  prices[coin] = await applyTP(coin, amt, 'sell');
-  return true;
+  const amt = held * (0.10 + Math.random() * 0.10);
+  if (amt * prices[coin] < 1) return false;
+  return botSell(bot, coin, amt, prices);
 }
 
 async function crocTick(bot, coins, prices) {
@@ -415,41 +402,15 @@ async function crocTick(bot, coins, prices) {
 
   if (Math.random() < buyChance) {
     const spend = bot.usd * spendFraction;
-    if (spend >= 1) {
-      const amt  = spend / price;
-      const cost = amt * price * (1 + FEE);
-      if (cost <= bot.usd) {
-        // Проверяем запас биржи
-        const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-        if (exchWallet && (exchWallet[coin] || 0) >= amt) {
-          const prevTotal = (bot.held[coin] || 0) * (bot.avgP[coin] || 0);
-          bot.usd -= cost;
-          bot.held[coin] = (bot.held[coin] || 0) + amt;
-          bot.avgP[coin] = (prevTotal + amt * price) / bot.held[coin];
-          await syncExchange('buy', cost, coin, amt);
-          prices[coin] = await applyTP(coin, amt, 'buy');
-        }
-      }
-    }
+    if (spend >= 1) await botBuy(bot, coin, spend, prices);
   }
 
   const avg = bot.avgP[coin] || 0;
   if (avg > 0 && (bot.held[coin] || 0) > 0) {
     const targetMult = bot.target[coin] || 1.30;
     if (prices[coin] >= avg * targetMult) {
-      const amt      = (bot.held[coin] || 0) * 0.20;
-      const proceeds = amt * prices[coin] * (1 - FEE);
-
-      // Проверяем резерв USD у биржи — без этого казна может уйти в минус
-      const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-      if (!exchWallet || (exchWallet.usd || 0) < proceeds) return;
-
-      bot.usd += proceeds;
-      bot.held[coin] -= amt;
-      if (bot.held[coin] < 0.0001) { bot.held[coin] = 0; bot.avgP[coin] = 0; }
-      bot.target[coin] = 1.25 + Math.random() * 0.20;
-      await syncExchange('sell', proceeds, coin, amt);
-      prices[coin] = await applyTP(coin, amt, 'sell');
+      if (await botSell(bot, coin, bot.held[coin] * 0.20, prices))
+        bot.target[coin] = 1.25 + Math.random() * 0.20;
     }
   }
 }
@@ -475,34 +436,10 @@ async function fanTick(bot, coins, prices) {
   if (uptrend && roll < 0.75) {
     const spend = bot.usd * (0.20 + Math.random() * 0.30);
     if (spend < 1) return;
-    const amt  = spend / price;
-    const cost = amt * price * (1 + FEE);
-    if (cost > bot.usd) return;
-
-    // Проверяем запас биржи
-    const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-    if (!exchWallet || (exchWallet[coin] || 0) < amt) return;
-
-    const prevTotal = (bot.held[coin] || 0) * (bot.avgP[coin] || 0);
-    bot.usd -= cost;
-    bot.held[coin] = (bot.held[coin] || 0) + amt;
-    bot.avgP[coin] = (prevTotal + amt * price) / bot.held[coin];
-    await syncExchange('buy', cost, coin, amt);
-    prices[coin] = await applyTP(coin, amt, 'buy');
+    await botBuy(bot, coin, spend, prices);
   } else if (downtrend && (bot.held[coin] || 0) > 0 && roll < 0.85) {
     // Паническая распродажа — фанат теряет веру резко и полностью
-    const amt      = bot.held[coin];
-    const proceeds = amt * price * (1 - FEE);
-
-    // Проверяем резерв USD у биржи — без этого казна может уйти в минус
-    const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-    if (!exchWallet || (exchWallet.usd || 0) < proceeds) return;
-
-    bot.usd += proceeds;
-    bot.held[coin] = 0;
-    bot.avgP[coin] = 0;
-    await syncExchange('sell', proceeds, coin, amt);
-    prices[coin] = await applyTP(coin, amt, 'sell');
+    await botSell(bot, coin, bot.held[coin], prices);
   }
 }
 
@@ -561,7 +498,7 @@ async function botTick(io, currentPrices) {
     } catch (_) {}
   }
 
-  // Начисляем проценты по кредитам ботов и возвращаем деньги в казну
+  // Проценты, взыскание и авто-погашение кредитов ботов
   try { await accrueBotsInterest(prices, io); } catch (_) {}
 }
 

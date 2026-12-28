@@ -1,5 +1,6 @@
 /* ===== МИРОВОЙ БАНК — кредитная механика межгосударственного рынка ===== */
 const { db, getAllCoins, EXCHANGE_USERNAME } = require('../db');
+const { quoteTrade } = require('./pricing');
 
 const BASE_RATE        = 0.002;   // 0.2%/цикл базовая ключевая ставка
 const MIN_RATE         = 0.0005;  // 0.05%/цикл минимум
@@ -52,20 +53,22 @@ function computeMarginRatio(wallet, prices, coins, loanDue) {
 }
 
 // ── Начисление процентов (вызывается каждый торговый цикл из market.js) ──────
-// Начисленные проценты физически зачисляются в Резервный фонд МТП
+// Проценты только увеличивают долг. Деньги биржа получает при погашении: если
+// зачислить их и здесь, одни и те же проценты придут дважды, причём первый раз —
+// из ниоткуда. Кредиты ботов начисляются отдельно (bots.js#accrueBotsInterest).
 async function accrueInterest(io, prices, priceHistory) {
   const coins = await getAllCoins();
-  const loans = await db.loans.find({ paid: { $ne: true } });
+  const loans = await db.loans.find({ paid: { $ne: true }, isBot: { $ne: true } });
   if (!loans.length) return;
 
   const rate = computeLoanRate(priceHistory || {});
-  let totalInterestEarned = 0;
 
   for (const loan of loans) {
-    const interest = loan.due * rate;          // начислено за цикл
-    const newDue   = loan.due + interest;
-    await db.loans.update({ _id: loan._id }, { $set: { due: newDue, rate } });
-    totalInterestEarned += interest;
+    // После маржин-колла остаток долга заморожен: взять с игрока уже нечего,
+    // а проценты росли бы бесконечно
+    const loanRate = loan.defaulted ? 0 : rate;
+    const newDue   = loan.due * (1 + loanRate);
+    if (!loan.defaulted) await db.loans.update({ _id: loan._id }, { $set: { due: newDue, rate } });
 
     const wallet = await db.wallets.findOne({ username: loan.username });
     if (!wallet) continue;
@@ -73,21 +76,13 @@ async function accrueInterest(io, prices, priceHistory) {
     const marginRatio = computeMarginRatio(wallet, prices, coins, newDue);
 
     if (io) {
-      io.emit('loanUpdate', { username: loan.username, due: newDue, rate, marginRatio });
+      io.emit('loanUpdate', { username: loan.username, due: newDue, rate: loanRate, marginRatio });
     }
 
-    if (marginRatio >= MARGIN_THRESHOLD) {
+    // Повторное взыскание — только если у игрока снова что-то появилось
+    const nothingToTake = loan.defaulted && portfolioValue(wallet, prices, coins) < 1;
+    if (marginRatio >= MARGIN_THRESHOLD && !nothingToTake) {
       await executeDefault(loan.username, wallet, newDue, prices, coins, io);
-    }
-  }
-
-  // Зачисляем проценты в Резервный фонд МТП
-  // Проценты — это плата за пользование деньгами биржи, поэтому USD создаётся здесь обоснованно
-  if (totalInterestEarned > 0) {
-    await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: +totalInterestEarned } });
-    if (io) {
-      const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-      if (exchWallet) io.emit('bankUpdate', { usd: exchWallet.usd });
     }
   }
 }
@@ -104,14 +99,17 @@ async function executeDefault(username, wallet, loanDue, prices, coins, io) {
   // Принудительно продаём все монеты игрока — они физически переходят на счёт биржи
   let proceeds = 0;
   for (const coin of coins) {
-    const amt   = wallet[coin] || 0;
-    const price = prices[coin] || 0;
-    if (amt > 0 && price > 0) {
-      const coinProceeds = amt * price * (1 - FEE);
+    const amt = wallet[coin] || 0;
+    const doc = amt > 0 ? await db.prices.findOne({ coin }) : null;
+    if (doc && doc.price > 0) {
+      const { avgPrice, endPrice } = quoteTrade(doc, amt, 'sell');
+      const coinProceeds = amt * avgPrice * (1 - FEE);
       proceeds += coinProceeds;
       // Монеты переходят к бирже, биржа платит игроку USD (минус комиссия)
       await db.wallets.update({ username },            { $set:  { [coin]: 0 } });
       await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: +amt, usd: -coinProceeds } });
+      await db.prices.update({ coin }, { $set: { price: endPrice } });
+      prices[coin] = endPrice;
     }
   }
   // Зачисляем вырученное игроку
@@ -128,7 +126,7 @@ async function executeDefault(username, wallet, loanDue, prices, coins, io) {
   if (remaining < 0.01) {
     await db.loans.update({ username, paid: { $ne: true } }, { $set: { due: 0, paid: true } });
   } else {
-    await db.loans.update({ username, paid: { $ne: true } }, { $set: { due: remaining } });
+    await db.loans.update({ username, paid: { $ne: true } }, { $set: { due: remaining, defaulted: true } });
   }
 
   const ev = {

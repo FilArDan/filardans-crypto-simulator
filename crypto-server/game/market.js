@@ -1,8 +1,9 @@
-const { db, getAllCoins, EXCHANGE_USERNAME, DEFAULT_LIQUIDITY } = require('../db');
+const { db, getAllCoins, EXCHANGE_USERNAME } = require('../db');
 const { updatePriceHistory, botTick, priceHistory, getBotStats, forceBotUnfreeze } = require('./bots');
 const { accrueInterest } = require('./bank');
 const { getMarketStats } = require('./marketStats');
 const { hasConfirmedNoVolume } = require('./volume');
+const { quoteTrade } = require('./pricing');
 
 function roundPrice(p) {
   if (p >= 1000) return Math.round(p * 100)   / 100;
@@ -213,21 +214,13 @@ async function tick(io) {
   if (io) await emitPlayersUpdate(io, updatedPrices);
 }
 
+// Двигает цену после сделки. Саму сделку считать по quoteTrade() ДО вызова.
 async function applyTradePressure(coin, amount, action) {
   const doc = await db.prices.findOne({ coin });
-  if (!doc || !doc.supply || doc.supply <= 0) return doc ? doc.price : 0;
-  const liquidity = doc.liquidity > 0 ? doc.liquidity : DEFAULT_LIQUIDITY;
-  const rawImpact = (amount / doc.supply) * 100;
-  const impact    = Math.min(Math.log1p(rawImpact) * (0.015 / liquidity), 0.20);
-  const newPrice  = roundPrice(
-    Math.max(0.0001,
-      action === 'buy'
-        ? doc.price * (1 + impact)
-        : doc.price * (1 - impact)
-    )
-  );
-  await db.prices.update({ coin }, { $set: { price: newPrice } });
-  return newPrice;
+  if (!doc) return 0;
+  const { endPrice } = quoteTrade(doc, amount, action);
+  await db.prices.update({ coin }, { $set: { price: endPrice } });
+  return endPrice;
 }
 
-module.exports = { tick, applyTradePressure, roundPrice };
+module.exports = { tick, applyTradePressure };

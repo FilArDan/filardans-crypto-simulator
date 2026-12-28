@@ -73,6 +73,29 @@ let lastLockedCoins = {};
 const TRADE_FEE     = 0.004;   // 0.4% комиссия
 const DEFAULT_SPREAD = 0.0015; // дефолт для активов без своего спреда (см. spreads)
 let spreads = {}; // per-актив спред, задаётся ГМом точечно — приходит в /api/state
+// Влияние объёма на цену: те же формулы, что на сервере (game/pricing.js).
+// Сделка идёт по средней цене на пути от текущей до новой.
+let priceImpacts = {};
+function tradeUsdForQty(coin, action, qty) {
+  const sign = action === 'buy' ? 1 : -1;
+  const x    = (priceImpacts[coin] || 0) * qty * sign;
+  const avg  = (prices[coin] || 0) * (x === 0 ? 1 : Math.expm1(x) / x);
+  return qty * avg * (1 + sign * spreadFor(coin)) * (1 + sign * TRADE_FEE);
+}
+// Обратная задача. Infinity — такую сумму за продажу не выручить никаким объёмом.
+function tradeQtyForUsd(coin, action, usd) {
+  const sign = action === 'buy' ? 1 : -1;
+  const k    = priceImpacts[coin] || 0;
+  const flat = usd / ((prices[coin] || 0) * (1 + sign * spreadFor(coin)) * (1 + sign * TRADE_FEE));
+  if (k === 0) return flat;
+  return sign * k * flat <= -1 ? Infinity : sign * Math.log1p(sign * k * flat) / k;
+}
+// Чуть меньше расчётного: иначе «на все деньги» не проходило бы из-за округления
+const TRADE_ROUNDING = 1 - 1e-9;
+function impactNote(coin, action, qty) {
+  const pct = Math.expm1((priceImpacts[coin] || 0) * qty * (action === 'buy' ? 1 : -1)) * 100;
+  return Math.abs(pct) < 0.1 ? '' : `, цена сдвинется на ${pct > 0 ? '+' : ''}${fmt(pct, 1)}%`;
+}
 function spreadFor(coin) { return spreads[coin] > 0 ? spreads[coin] : DEFAULT_SPREAD; }
 
 async function api(method, path, body) {
@@ -1320,25 +1343,19 @@ function updateTradeHint() {
   if (tradeMode === 'usd') {
     const usdRaw = parseFloat(document.getElementById('tradeUsd')?.value) || 0;
     if (price > 0 && usdRaw > 0) {
-      const askPrice = price * (1 + spread);
-      const bidPrice = price * (1 - spread);
-      const coinQty = action === 'buy'
-        ? usdRaw / (askPrice * (1 + TRADE_FEE))
-        : usdRaw / (bidPrice * (1 - TRADE_FEE));
-      hint.textContent = `≈ ${fmt(coinQty, 6)} ${coin} по ${fmtRef(price, price < 1 ? 4 : 2)}`;
+      const coinQty = tradeQtyForUsd(coin, action, usdRaw);
+      hint.textContent = Number.isFinite(coinQty)
+        ? `≈ ${fmt(coinQty, 6)} ${coin} по ${fmtRef(usdRaw / coinQty, price < 1 ? 4 : 2)}${impactNote(coin, action, coinQty)}`
+        : 'Столько за продажу не выручить: цена упадёт раньше';
     } else {
       hint.textContent = '';
     }
   } else {
     const qty = parseFloat(document.getElementById('tradeAmount')?.value) || 0;
     if (price > 0 && qty > 0) {
-      const askPrice = price * (1 + spread);
-      const bidPrice = price * (1 - spread);
-      const usdVal = action === 'buy'
-        ? qty * askPrice * (1 + TRADE_FEE)
-        : qty * bidPrice * (1 - TRADE_FEE);
+      const usdVal = tradeUsdForQty(coin, action, qty);
       const localNote = myCurrency.rate === 1 ? '' : ` (≈ ${fmtLocal(usdVal)})`;
-      hint.textContent = `≈ ${fmtRef(usdVal)}${localNote} (комиссия ${(TRADE_FEE * 100).toFixed(1)}% + спред ${(spread * 100).toFixed(2)}%)`;
+      hint.textContent = `≈ ${fmtRef(usdVal)}${localNote} (комиссия ${(TRADE_FEE * 100).toFixed(1)}% + спред ${(spread * 100).toFixed(2)}%${impactNote(coin, action, qty)})`;
     } else {
       hint.textContent = '';
     }
@@ -1377,8 +1394,7 @@ document.querySelectorAll('.trade-preset-btn').forEach(btn => {
         value = lastWallet ? (lastWallet.usd || 0) : 0;
       } else {
         const qtyOwned = lastWallet ? (lastWallet[coin] || 0) : 0;
-        const bidPrice = (prices[coin] || 0) * (1 - spreadFor(coin));
-        value = qtyOwned * bidPrice * (1 - TRADE_FEE);
+        value = tradeUsdForQty(coin, 'sell', qtyOwned);
       }
     } else {
       value = parseFloat(btn.dataset.preset);
@@ -1745,6 +1761,7 @@ async function loadState() {
   }
   if (data.basePrices) basePrices = data.basePrices;
   if (data.spreads) spreads = data.spreads;
+  if (data.priceImpacts) priceImpacts = data.priceImpacts;
   if (data.marketStats) marketStats = data.marketStats;
   if (Array.isArray(data.companyTickers)) allCompanyTickers = data.companyTickers;
 
@@ -1839,11 +1856,8 @@ function resolveTradeAmount(coin, action) {
   if (tradeMode === 'usd') {
     const usd = parseFloat(document.getElementById('tradeUsd').value);
     if (!Number.isFinite(usd) || usd <= 0) return null;
-    const askPrice = price * (1 + spreadFor(coin));
-    const bidPrice = price * (1 - spreadFor(coin));
-    return action === 'buy'
-      ? usd / (askPrice * (1 + TRADE_FEE))
-      : usd / (bidPrice * (1 - TRADE_FEE));
+    const qty = tradeQtyForUsd(coin, action, usd) * TRADE_ROUNDING;
+    return Number.isFinite(qty) ? qty : null;
   } else {
     const qty = parseFloat(document.getElementById('tradeAmount').value);
     if (!Number.isFinite(qty) || qty <= 0) return null;
@@ -1881,8 +1895,7 @@ document.getElementById('buyAllBtn').addEventListener('click', async () => {
   if (price <= 0) { err.textContent = 'Курс актива неизвестен'; return; }
   if (usd < 0.01) { err.textContent = 'Недостаточно денег'; return; }
 
-  const askPrice = price * (1 + spreadFor(coin));
-  let amount = usd / (askPrice * (1 + TRADE_FEE));
+  let amount = tradeQtyForUsd(coin, 'buy', usd) * TRADE_ROUNDING;
 
   // "Купить на все деньги" — это buy-all, а не точный ввод количества:
   // если биржа физически не располагает столькими монетами, покупаем

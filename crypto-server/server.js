@@ -8,6 +8,7 @@ const path = require('path');
 const { MongoStore } = require('connect-mongo');
 const { db, initDb, closeDb, MONGODB_URI, MONGODB_DB_NAME } = require('./db');
 const { tick } = require('./game/market');
+const { withMoneyLock } = require('./game/lock');
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -195,7 +196,16 @@ app.set('setPaused',  (val) => {
   broadcast.emit('pauseChanged', { paused });
 });
 
-const marketTick = () => { if (!paused) tick(broadcast); };
+// Тик меняет деньги, поэтому ждёт своей очереди вместе с запросами. Если
+// предыдущий ещё не закончился, новый пропускаем, чтобы они не копились.
+let tickQueued = false;
+const marketTick = () => {
+  if (paused || tickQueued) return;
+  tickQueued = true;
+  withMoneyLock(() => tick(broadcast))
+    .catch(err => console.error('Ошибка рыночного тика:', err))
+    .finally(() => { tickQueued = false; });
+};
 app.set('marketTick', marketTick);
 
 // Скорость тика переживает рестарт сервера — хранится в db.settings

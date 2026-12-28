@@ -107,11 +107,92 @@ function showApp(username, profile) {
   document.getElementById('loginScreen').classList.add('hidden');
   document.getElementById('appScreen').classList.remove('hidden');
   initChart();
-  try { currentTab = localStorage.getItem('playerActiveTab') || 'trading'; } catch (_) { currentTab = 'trading'; }
-  showTab(currentTab);
-  loadState().then(() => { loadOrders(); });
-  loadAmmPools(); // тоже определяет, показывать ли вкладку "AMM" в сайдбаре
+  applyRoute();
+  const stateLoaded = loadState().then(() => { loadOrders(); });
+  // loadAmmPools тоже определяет, показывать ли вкладку "AMM" в сайдбаре
+  Promise.allSettled([stateLoaded, loadAmmPools()]).then(() => {
+    routerReady = true;
+    if (routePending) applyRoute();
+  });
 }
+
+// ── АДРЕСА ЭКРАНОВ ───────────────────────────────────────────────────────────
+// У каждого раздела и актива свой адрес в хэше: #/cex, #/treemap, #/dex,
+// #/bank, #/profile, #/asset/ETH. Адрес — единственный источник правды:
+// кнопки только меняют его через navigate(), а экран переключает applyRoute().
+// Поэтому работают «Назад»/«Вперёд», обновление страницы, ссылки и вкладки.
+// Именно хэш, а не отдельные страницы: сокет и загруженные данные не теряются.
+// Новые монеты получают адрес сами — тикер проверяется по currentCoins.
+const TAB_SLUGS = { trading: 'cex', treemap: 'treemap', amm: 'dex', bank: 'bank' };
+const APP_TITLE = document.title;
+let routerReady  = false; // список монет и настройки DEX уже загружены
+let routePending = false; // текущему адресу нужны данные, которых ещё нет
+let routeBeforeProfile = null;
+
+function tabRoute(tab)      { return '#/' + (TAB_SLUGS[tab] || TAB_SLUGS.trading); }
+function assetRoute(ticker) { return '#/asset/' + encodeURIComponent(ticker); }
+
+function parseRoute(hash) {
+  const [section, arg] = String(hash || '').replace(/^#\/?/, '').split('/');
+  if (section === 'profile') return { view: 'profile' };
+  if (section === 'asset' && arg) {
+    try { return { view: 'asset', ticker: decodeURIComponent(arg).toUpperCase() }; } catch (_) { return null; }
+  }
+  const tab = Object.keys(TAB_SLUGS).find(t => TAB_SLUGS[t] === section);
+  return tab ? { view: 'tab', tab } : null;
+}
+
+function navigate(route) {
+  if (location.hash === route) applyRoute();
+  else location.hash = route; // дальше сработает hashchange
+  window.scrollTo(0, 0);
+}
+
+// Заменяет адрес без новой записи в истории — чтобы «Назад» не возвращал
+// на несуществующую монету или отключённый раздел.
+function redirect(route) {
+  history.replaceState(null, '', route);
+  applyRoute();
+}
+
+function savedTab() {
+  try {
+    const tab = localStorage.getItem('playerActiveTab');
+    if (TAB_SLUGS[tab]) return tab;
+  } catch (_) {}
+  return 'trading';
+}
+
+function applyRoute() {
+  if (!myUsername) return; // ещё не вошли — адрес применится после логина
+  const route = parseRoute(location.hash);
+  if (!route) { redirect(tabRoute(savedTab())); return; }
+
+  const needsData = route.view === 'asset' || route.tab === 'amm' || route.tab === 'treemap';
+  routePending = needsData && !routerReady;
+  if (routePending) { hideViews(); return; }
+
+  if (route.view === 'profile') {
+    openProfile();
+  } else if (route.view === 'asset') {
+    if (!currentCoins.length) { showTab('trading'); return; } // список не загрузился — адрес не теряем
+    if (!currentCoins.includes(route.ticker)) { redirect(tabRoute('trading')); return; }
+    openAsset(route.ticker);
+  } else {
+    if (route.tab === 'amm' && !ammEnabled) { redirect(tabRoute('trading')); return; }
+    showTab(route.tab);
+  }
+  if (route.view !== 'profile') routeBeforeProfile = location.hash;
+  updateTitle();
+}
+
+function updateTitle() {
+  if (!currentAsset) { document.title = APP_TITLE; return; }
+  const price = prices[currentAsset] || 0;
+  document.title = `${currentAsset} ${fmt(price, price < 1 ? 4 : 2)} — Mothership Crypto`;
+}
+
+window.addEventListener('hashchange', applyRoute);
 
 // ── ПРОФИЛЬ (отображаемое имя, аватарка, режим интерфейса) ───────────────────
 function initials(name) {
@@ -161,31 +242,30 @@ function renderProfileView() {
 // homeView/simpleView раньше: просто показать/скрыть нужный div.
 let currentTab = 'trading';
 
-function showTab(tab) {
-  // AMM могли отключить ГМом уже после сохранения последней активной вкладки
-  // в localStorage — не даём открыть скрытую вкладку.
-  if (tab === 'amm' && !ammEnabled) tab = 'trading';
+const VIEW_IDS = ['homeView', 'simpleView', 'bankView', 'treemapView', 'ammView', 'assetView', 'profileView'];
 
-  currentTab = tab;
-  document.getElementById('bankView')?.classList.toggle('hidden', tab !== 'bank');
-  document.getElementById('treemapView')?.classList.toggle('hidden', tab !== 'treemap');
-  document.getElementById('ammView')?.classList.toggle('hidden', tab !== 'amm');
-  document.getElementById('assetView')?.classList.add('hidden');
-  document.getElementById('profileView')?.classList.add('hidden');
+function hideViews() {
+  VIEW_IDS.forEach(id => document.getElementById(id)?.classList.add('hidden'));
   currentAsset = null;
+}
 
-  if (tab === 'trading') {
-    const simple = myProfile.uiMode === 'simple';
-    document.getElementById('homeView')?.classList.toggle('hidden', simple);
-    document.getElementById('simpleView')?.classList.toggle('hidden', !simple);
-    if (simple) renderSimpleAssetList();
-  } else {
-    document.getElementById('homeView')?.classList.add('hidden');
-    document.getElementById('simpleView')?.classList.add('hidden');
-  }
+function showView(id) {
+  hideViews();
+  document.getElementById(id)?.classList.remove('hidden');
+}
 
+function setActiveTab(tab) {
+  currentTab = tab;
   document.querySelectorAll('#playerSidebar .side-link').forEach(l =>
     l.classList.toggle('active', l.dataset.tab === tab));
+}
+
+// Только показывает экран. Чтобы перейти на вкладку, нужен navigate().
+function showTab(tab) {
+  const simple = myProfile.uiMode === 'simple';
+  showView({ bank: 'bankView', treemap: 'treemapView', amm: 'ammView' }[tab] || (simple ? 'simpleView' : 'homeView'));
+  setActiveTab(tab);
+  if (tab === 'trading' && simple) renderSimpleAssetList();
 
   if (tab === 'treemap') renderPlayerTreemap();
   if (tab === 'amm') loadAmmPools();
@@ -194,33 +274,17 @@ function showTab(tab) {
 }
 
 document.querySelectorAll('#playerSidebar .side-link').forEach(btn => {
-  btn.addEventListener('click', () => showTab(btn.dataset.tab));
+  btn.addEventListener('click', () => navigate(tabRoute(btn.dataset.tab)));
 });
-
-// Переключение полный/упрощённый режим интерфейса влияет только на вкладку
-// «Трейдинг» — если сейчас открыт «Банк»/«Треймап», не должно перекидывать
-// игрока обратно на рынок.
-function applyUiMode() {
-  showTab(currentTab);
-}
 
 function openProfile() {
   renderProfileView();
-  document.getElementById('homeView')?.classList.add('hidden');
-  document.getElementById('simpleView')?.classList.add('hidden');
-  document.getElementById('assetView')?.classList.add('hidden');
-  document.getElementById('bankView')?.classList.add('hidden');
-  document.getElementById('treemapView')?.classList.add('hidden');
-  document.getElementById('profileView')?.classList.remove('hidden');
+  showView('profileView');
 }
 
-function closeProfile() {
-  document.getElementById('profileView')?.classList.add('hidden');
-  showTab(currentTab);
-}
-
-document.getElementById('profileBtn')?.addEventListener('click', openProfile);
-document.getElementById('profileBackBtn')?.addEventListener('click', closeProfile);
+document.getElementById('profileBtn')?.addEventListener('click', () => navigate('#/profile'));
+document.getElementById('profileBackBtn')?.addEventListener('click', () =>
+  navigate(routeBeforeProfile || tabRoute(currentTab)));
 
 document.getElementById('profileNameForm')?.addEventListener('submit', async e => {
   e.preventDefault();
@@ -258,8 +322,8 @@ document.querySelectorAll('.ui-mode-btn').forEach(btn => {
     if (res.error) return;
     myProfile.uiMode = res.uiMode;
     renderProfileView();
-    closeProfile();
-    applyUiMode();
+    // Режим меняет только вкладку «Трейдинг» — остаёмся в том же разделе
+    navigate(tabRoute(currentTab));
   });
 });
 
@@ -592,7 +656,7 @@ function renderAssetList() {
     const dec = a.price < 1 ? 4 : 2;
     const iconImg = a.icon ? `<img src="${escapeAttr(a.icon)}" class="asset-icon" onerror="this.style.display='none'">` : '';
     return `<tr class="asset-row" data-asset="${a.ticker}">
-      <td data-label="Актив"><div style="display:flex;align-items:center;gap:8px">${iconImg}<div><strong>${a.ticker}</strong>${a.name ? `<div class="muted" style="font-size:11px">${a.name}</div>` : ''}</div></div></td>
+      <td data-label="Актив"><div style="display:flex;align-items:center;gap:8px">${iconImg}<div><a class="asset-link" href="${escapeAttr(assetRoute(a.ticker))}"><strong>${a.ticker}</strong></a>${a.name ? `<div class="muted" style="font-size:11px">${a.name}</div>` : ''}</div></div></td>
       <td data-label="Цена">${fmtRef(a.price, dec)}</td>
       <td data-label="Δ 1 тик">${pctHtml(a.change1)}</td>
       <td data-label="Δ 10 тиков">${pctHtml(a.change10)}</td>
@@ -715,7 +779,7 @@ async function loadAmmPools() {
   ammEnabled = !!res.enabled;
   ammPools   = res.pools || [];
   document.getElementById('ammSideLink')?.classList.toggle('hidden', !ammEnabled);
-  if (!ammEnabled && currentTab === 'amm') { showTab('trading'); return; }
+  if (!ammEnabled && routerReady && parseRoute(location.hash)?.tab === 'amm') { redirect(tabRoute('trading')); return; }
   if (currentTab === 'amm') renderAmmPools();
 }
 
@@ -1047,24 +1111,16 @@ document.getElementById('marketNav')?.addEventListener('click', e => {
 document.getElementById('assetListBody')?.addEventListener('click', e => {
   const row = e.target.closest('[data-asset]');
   if (!row) return;
-  openAsset(row.dataset.asset);
+  if (e.target.closest('a')) return; // по ссылке перейдёт сам браузер (в т.ч. в новой вкладке)
+  navigate(assetRoute(row.dataset.asset));
 });
 
-document.getElementById('assetBackBtn')?.addEventListener('click', showHome);
-
-function showHome() {
-  currentAsset = null;
-  document.getElementById('assetView')?.classList.add('hidden');
-  if (myProfile.uiMode === 'simple') {
-    document.getElementById('simpleView')?.classList.remove('hidden');
-  } else {
-    document.getElementById('homeView')?.classList.remove('hidden');
-  }
-}
+document.getElementById('assetBackBtn')?.addEventListener('click', () => navigate(tabRoute('trading')));
 
 function renderAssetHeader() {
   const ticker = currentAsset;
   if (!ticker) return;
+  updateTitle();
   const name = (marketStats[ticker] || {}).name || null;
   const price = prices[ticker] || 0;
   const dec = price < 1 ? 4 : 2;
@@ -1105,9 +1161,9 @@ function renderAssetHeader() {
 
 function openAsset(ticker) {
   if (!ticker || !currentCoins.includes(ticker)) return;
+  showView('assetView');
+  setActiveTab('trading');
   currentAsset = ticker;
-  document.getElementById('homeView')?.classList.add('hidden');
-  document.getElementById('assetView')?.classList.remove('hidden');
   renderAssetHeader();
   selectedCoin = ticker;
   try {
@@ -1896,7 +1952,7 @@ socket.on('marginCall', ({ username, remaining }) => {
 socket.on('coinsUpdated', ({ coins }) => {
   currentCoins = coins;
   updateChartCoins(coins);
-  if (currentAsset && !coins.includes(currentAsset)) showHome();
+  if (currentAsset && !coins.includes(currentAsset)) redirect(tabRoute('trading'));
   loadState();
   loadOrders();
   loadOrderBook();

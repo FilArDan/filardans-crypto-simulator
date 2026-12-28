@@ -134,12 +134,12 @@ function showApp(username, profile) {
 
 // ── АДРЕСА ЭКРАНОВ ───────────────────────────────────────────────────────────
 // У каждого раздела и актива свой адрес в хэше: #/cex, #/treemap, #/dex,
-// #/bank, #/profile, #/asset/ETH. Адрес — единственный источник правды:
+// #/bank, #/companies, #/profile, #/asset/ETH. Адрес — единственный источник правды:
 // кнопки только меняют его через navigate(), а экран переключает applyRoute().
 // Поэтому работают «Назад»/«Вперёд», обновление страницы, ссылки и вкладки.
 // Именно хэш, а не отдельные страницы: сокет и загруженные данные не теряются.
 // Новые монеты получают адрес сами — тикер проверяется по currentCoins.
-const TAB_SLUGS = { trading: 'cex', treemap: 'treemap', amm: 'dex', bank: 'bank' };
+const TAB_SLUGS = { trading: 'cex', treemap: 'treemap', amm: 'dex', bank: 'bank', companies: 'companies' };
 const APP_TITLE = document.title;
 let routerReady  = false; // список монет и настройки DEX уже загружены
 let routePending = false; // текущему адресу нужны данные, которых ещё нет
@@ -309,7 +309,7 @@ function renderProfileView() {
 // homeView/simpleView раньше: просто показать/скрыть нужный div.
 let currentTab = 'trading';
 
-const VIEW_IDS = ['homeView', 'simpleView', 'bankView', 'treemapView', 'ammView', 'assetView', 'profileView'];
+const VIEW_IDS = ['homeView', 'simpleView', 'bankView', 'treemapView', 'ammView', 'companiesView', 'assetView', 'profileView'];
 
 function hideViews() {
   VIEW_IDS.forEach(id => document.getElementById(id)?.classList.add('hidden'));
@@ -330,12 +330,13 @@ function setActiveTab(tab) {
 // Только показывает экран. Чтобы перейти на вкладку, нужен navigate().
 function showTab(tab) {
   const simple = myProfile.uiMode === 'simple';
-  showView({ bank: 'bankView', treemap: 'treemapView', amm: 'ammView' }[tab] || (simple ? 'simpleView' : 'homeView'));
+  showView({ bank: 'bankView', treemap: 'treemapView', amm: 'ammView', companies: 'companiesView' }[tab] || (simple ? 'simpleView' : 'homeView'));
   setActiveTab(tab);
   if (tab === 'trading' && simple) renderSimpleAssetList();
 
   if (tab === 'treemap') renderPlayerTreemap();
   if (tab === 'amm') loadAmmPools();
+  if (tab === 'companies') { renderCompanies(); refreshCompanies(); }
 
   try { localStorage.setItem('playerActiveTab', tab); } catch (_) {}
 }
@@ -1226,31 +1227,51 @@ function renderAssetHeader() {
   }
 }
 
-// ── КАССА КОМПАНИИ ───────────────────────────────────────────────────────────
-function renderCompanyCard() {
-  const c = lastCompanies.find(x => x.ticker === currentAsset);
-  document.getElementById('companyCard').classList.toggle('hidden', !c);
-  if (!c) return;
-  const set = (id, text) => { document.getElementById(id).textContent = text; };
-  const pool = c.cash * c.dividendRate;
-  const time = new Date(c.nextDividendAt).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
-  set('companyCash',  fmtRef(c.cash));
-  set('companyOwner', c.ownerNation);
-  set('companyNext',  `${fmtRef(pool)} в ${time}`);
-  set('companyMine',  fmtRef(c.supply > 0 ? pool * c.myShares / c.supply : 0));
+// ── КОМПАНИИ: кассы и взносы ─────────────────────────────────────────────────
+// Карточки не пересоздаются, а обновляются на месте: иначе обновление данных
+// стирало бы сумму, которую игрок сейчас вводит.
+const companyCards = new Map(); // тикер → карточка
+
+function renderCompanies() {
+  const list = document.getElementById('companiesList');
+  document.getElementById('companiesEmpty').classList.toggle('hidden', lastCompanies.length > 0);
+  const tickers = new Set(lastCompanies.map(c => c.ticker));
+  for (const [ticker, card] of companyCards) {
+    if (!tickers.has(ticker)) { card.remove(); companyCards.delete(ticker); }
+  }
+  for (const c of lastCompanies) {
+    let card = companyCards.get(c.ticker);
+    if (!card) {
+      card = document.getElementById('companyTpl').content.firstElementChild.cloneNode(true);
+      card.querySelector('form').addEventListener('submit', e => { e.preventDefault(); depositToCompany(c.ticker, card); });
+      card.querySelector('[data-trade]').addEventListener('click', () => navigate(assetRoute(c.ticker)));
+      companyCards.set(c.ticker, card);
+      list.append(card);
+    }
+    const set  = (field, text) => { card.querySelector(`[data-f=${field}]`).textContent = text; };
+    const pool = c.cash * c.dividendRate;
+    const time = new Date(c.nextDividendAt).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
+    set('title',  `${c.name} (${c.ticker})`);
+    set('cash',   fmtRef(c.cash));
+    set('owner',  c.ownerNation);
+    set('shares', `${fmt(c.myShares, 2)} из ${fmt(c.supply, 0)}`);
+    set('next',   `${fmtRef(pool)} в ${time}`);
+    set('mine',   fmtRef(c.supply > 0 ? pool * c.myShares / c.supply : 0));
+  }
 }
 
 async function refreshCompanies() {
   const companies = await api('GET', '/api/companies');
-  if (Array.isArray(companies)) lastCompanies = companies;
-  renderCompanyCard();
+  if (Array.isArray(companies)) { lastCompanies = companies; renderCompanies(); }
 }
+// Касса растёт и без действий самого игрока — от комиссий и чужих взносов
+setInterval(() => {
+  if (!document.getElementById('companiesView').classList.contains('hidden')) refreshCompanies().catch(() => {});
+}, 30_000);
 
-document.getElementById('companyDepositForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const err    = document.getElementById('companyError');
-  const input  = document.getElementById('companyDeposit');
-  const ticker = currentAsset;
+async function depositToCompany(ticker, card) {
+  const err    = card.querySelector('[data-f=error]');
+  const input  = card.querySelector('input');
   const amount = parseFloat(input.value);
   err.textContent = '';
   if (!(amount > 0)) { err.textContent = 'Укажи сумму'; return; }
@@ -1259,7 +1280,7 @@ document.getElementById('companyDepositForm').addEventListener('submit', async e
   if (res.error) { err.textContent = res.error; return; }
   input.value = '';
   loadState();
-});
+}
 
 function openAsset(ticker) {
   if (!ticker || !currentCoins.includes(ticker)) return;
@@ -1278,8 +1299,6 @@ function openAsset(ticker) {
   loadOrderBook();
   loadTopHolders(ticker);
   renderExchangeReserve();
-  renderCompanyCard();
-  if (allCompanyTickers.includes(ticker)) refreshCompanies(); // касса могла вырасти
 }
 
 // Сколько актива реально можно купить прямо сейчас — фактический резерв
@@ -1784,7 +1803,7 @@ async function loadState() {
   ]);
   if (data.error) return;
 
-  if (Array.isArray(companies)) lastCompanies = companies;
+  if (Array.isArray(companies)) { lastCompanies = companies; renderCompanies(); }
   if (Array.isArray(unions)) lastUnions = unions;
   if (currency && !currency.error) {
     myCurrency = currency;
@@ -1815,7 +1834,7 @@ async function loadState() {
   renderTransferSelect(data.players);
   renderMarketNav();
   renderAssetList();
-  if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); renderCompanyCard(); }
+  if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); }
   if (myProfile.uiMode === 'simple') renderSimpleAssetList();
   renderLoanInfo(loanInfo);
   addPricePoint(data.prices);
@@ -2031,7 +2050,7 @@ socket.on('priceUpdate', p => {
 socket.on('marketStats', s => {
   marketStats = s;
   renderAssetList();
-  if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); renderCompanyCard(); }
+  if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); }
   if (currentTab === 'treemap') renderPlayerTreemap();
 });
 

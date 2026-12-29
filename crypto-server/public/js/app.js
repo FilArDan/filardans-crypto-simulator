@@ -22,19 +22,19 @@ let lastDebt      = 0;
 let lastCompanies = [];
 let lastUnions    = [];
 // Полная классификация тикеров (не только тех, что доступны игроку) — нужна,
-// чтобы верно исключить из «Общего рынка» компании, к которым у игрока нет
+// чтобы верно исключить из «Акций» компании, к которым у игрока нет
 // доступа (иначе они по ошибке попали бы в общий список).
 let allCompanyTickers = [];
 let resources = {}; // тикер ресурса → { name, unit }
 
 // ── Рынки и навигация по активам ─────────────────────────────────────────────
-// «Рынок» — чисто клиентская группировка тикеров: общий рынок (крипта +
-// компании без союзного листинга) и по одному разделу на каждый союз, в
+// «Рынок» — чисто клиентская группировка тикеров: токены, акции
+// (все доступные игроку компании), ресурсы и по одному разделу на каждый союз, в
 // котором состоит игрок (компании, вынесенные на этот союз — у самого союза
 // своего тикера/токена нет, это просто группа доступа). Сервер уже
 // фильтрует companies/unions по доступу конкретного игрока — здесь просто
 // раскладываем то, что он и так видит, по вкладкам.
-let currentMarket = 'GLOBAL';
+let currentMarket = 'TOKENS';
 let currentAsset  = null;
 
 // Местная валюта государства — чисто отображаемый «скин»: внутри всё считается
@@ -616,21 +616,17 @@ function computeMarkets() {
   lastCompanies.forEach(c => { companyByTicker[c.ticker] = c; });
   const companyTickers = new Set(allCompanyTickers);
 
-  const globalAssets = [];
-  const resourceAssets = [];
+  const tokens = [], stocks = [], goods = [];
   currentCoins.forEach(ticker => {
-    if (resources[ticker]) { resourceAssets.push({ ticker, ...resources[ticker], isCompany: false }); return; }
-    if (companyTickers.has(ticker)) {
-      const comp = companyByTicker[ticker];
-      if (!comp) return; // компания недоступна игроку — не показываем нигде
-      if (comp.unionCodes?.length && comp.visibility !== 'public') return; // закрытая и вынесена на союз(ы) — только там
-    }
+    if (resources[ticker]) { goods.push({ ticker, ...resources[ticker], isCompany: false }); return; }
+    if (!companyTickers.has(ticker)) { tokens.push({ ticker, name: null, isCompany: false }); return; }
     const comp = companyByTicker[ticker];
-    globalAssets.push({ ticker, name: comp ? comp.name : null, isCompany: !!comp });
+    if (comp) stocks.push({ ticker, name: comp.name, isCompany: true }); // без доступа — не показываем нигде
   });
 
-  const markets = [{ id: 'GLOBAL', name: '🌐 Общий рынок', assets: globalAssets }];
-  if (resourceAssets.length) markets.push({ id: 'RESOURCES', name: '🏭 Ресурсы', assets: resourceAssets });
+  const markets = [{ id: 'TOKENS', name: '🪙 Рынок токенов', assets: tokens }];
+  if (stocks.length) markets.push({ id: 'STOCKS', name: '🏢 Акции', assets: stocks });
+  if (goods.length) markets.push({ id: 'RESOURCES', name: '🏭 Ресурсы', assets: goods });
 
   // У союза своего тикера/токена нет — это просто группа доступа, вкладка
   // показывает компании, вынесенные на его биржу.
@@ -656,7 +652,7 @@ function renderMarketNav() {
   const nav = document.getElementById('marketNav');
   if (!nav) return;
   const markets = computeMarkets();
-  if (!markets.some(m => m.id === currentMarket)) currentMarket = 'GLOBAL';
+  if (!markets.some(m => m.id === currentMarket)) currentMarket = 'TOKENS';
   nav.innerHTML = markets.map(m =>
     `<button type="button" class="market-tab${m.id === currentMarket ? ' on' : ''}" data-market="${m.id}">${m.name}</button>`
   ).join('');
@@ -698,7 +694,7 @@ function renderAssetList() {
 
   const markets = computeMarkets();
   const market = markets.find(m => m.id === currentMarket) || markets[0];
-  if (title) title.textContent = `📊 Активы рынка — ${market ? market.name.replace(/^[^\s]+\s/, '') : ''}`;
+  if (title) title.textContent = market ? market.name : '';
   if (!market || !market.assets.length) {
     body.innerHTML = '<tr><td colspan="8" style="color:var(--mu);text-align:center;padding:16px">На этом рынке пока нет активов</td></tr>';
     return;

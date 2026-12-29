@@ -98,8 +98,8 @@ const LANG_EN = {
 
   // ── Рынок ──
   'Активы рынка': 'Market assets',
-  'Активы рынка — {}': 'Market assets — {}',
-  'Общий рынок': 'Main market',
+  'Рынок токенов': 'Token market',
+  'Акции': 'Stocks',
   'Δ 1 тик': 'Δ 1 tick',
   'Δ 10 тиков': 'Δ 10 ticks',
   'Рейтинг игроков': 'Leaderboard',

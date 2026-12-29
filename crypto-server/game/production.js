@@ -13,7 +13,8 @@
 const { db, clearHoldings, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
 
 const HOUR_MS        = 3_600_000;
-const MAX_LEVEL      = 5;
+const MAX_LEVEL      = 10;
+const LEVEL_GROWTH   = 1.5;   // во столько раз каждый уровень дороже предыдущего
 const STOCK_HOURS    = 24;    // склад вмещает столько часов выпуска
 const EXCHANGE_SHARE = 0.1;   // доля нового ресурса, которая сразу поступает на биржу
 const MAX_INPUTS     = 10;    // видов сырья в одном рецепте
@@ -85,6 +86,17 @@ async function saveResource(body) {
   return { ticker, name: name || ticker, created: true };
 }
 
+// Новые запасы в хранилище. Цена и всё, что уже вышло на рынок, не меняются.
+// Тираж растёт вместе с хранилищем, поэтому сделки двигают цену слабее.
+async function expandVault(rawTicker, rawAmount) {
+  const ticker = cleanTicker(rawTicker);
+  const doc    = await db.prices.findOne({ coin: ticker });
+  if (!doc?.production) throw new Error('Такого ресурса нет');
+  const amount = numberFrom(rawAmount, 0.0001, 1e15 - (doc.supply || 0), 'сколько добавить');
+  await db.prices.update({ coin: ticker }, { $inc: { supply: amount, vaultRemaining: amount } });
+  return { ticker, amount };
+}
+
 async function listResources() {
   const [docs, custom] = await Promise.all([db.prices.find({ production: { $exists: true } }), db.customCoins.find({})]);
   const names = Object.fromEntries(custom.map(c => [c.ticker, c.name]));
@@ -114,7 +126,9 @@ async function findPlant(username, ticker) {
   return { company, recipe: doc.production };
 }
 
-function nextLevelCost(recipe, level) { return level < MAX_LEVEL ? recipe.buildCost * (level + 1) : null; }
+function nextLevelCost(recipe, level) {
+  return level < MAX_LEVEL ? Math.round(recipe.buildCost * LEVEL_GROWTH ** level * 100) / 100 : null;
+}
 
 async function buildLevel(username, ticker) {
   const { company, recipe } = await findPlant(username, ticker);
@@ -223,6 +237,6 @@ function describePlant(company, doc) {
 }
 
 module.exports = {
-  saveResource, listResources, assignResource, buildLevel, setProducing, buyInput,
+  saveResource, expandVault, listResources, assignResource, buildLevel, setProducing, buyInput,
   processProduction, releaseCoin, describePlant,
 };

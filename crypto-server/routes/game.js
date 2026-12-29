@@ -1323,6 +1323,12 @@ router.post('/admin/resource/save', auth, adminOnly, contractRoute(async (req, i
   return `На рынке новый ресурс: ${name} (${ticker})`;
 }, '🏭'));
 
+router.post('/admin/resource/expand', auth, adminOnly, contractRoute(async (req, io) => {
+  const { ticker, amount } = await production.expandVault(req.body.ticker, req.body.amount);
+  io.emit('coinsUpdated', { coins: await getAllCoins() }); // сделки теперь двигают цену слабее
+  return `Админ расширил хранилище ${ticker} на ${Number(amount.toFixed(4))}`;
+}, '🏭'));
+
 router.post('/admin/company/resource', auth, adminOnly, contractRoute(async req => {
   const c = await production.assignResource(req.body.ticker, req.body.resource);
   return c.resource ? `${c.name} (${c.ticker}) теперь может производить ${c.resource}` : `${c.name} (${c.ticker}) больше ничего не производит`;

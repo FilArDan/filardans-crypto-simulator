@@ -567,7 +567,7 @@
     <div class="card">
       <h2>🏭 Ресурсы и производство</h2>
       <div class="lbl" style="margin-bottom:14px">
-        Ресурс торгуется как монета. Кто его производит, выбираете вы в разделе «Компании». Владелец строит предприятие на деньги кассы: уровень 1 стоит одну цену постройки, уровень 2 — две, и так до 5. Раз в час товар приходит на склад компании, расходы уходят бирже. Товар берётся из хранилища монеты, потраченное сырьё возвращается в своё хранилище.
+        Ресурс торгуется как монета. Кто его производит, выбираете вы в разделе «Компании». Владелец строит предприятие на деньги кассы: уровень 1 стоит одну цену постройки, каждый следующий — в 1,5 раза дороже предыдущего, всего их 10. Раз в час товар приходит на склад компании, расходы уходят бирже. Товар берётся из хранилища монеты, потраченное сырьё возвращается в своё хранилище.
       </div>
       <div style="overflow-x:auto">
         <table>
@@ -576,6 +576,18 @@
           </thead>
           <tbody id="resourcesBody"></tbody>
         </table>
+      </div>
+
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">
+        <div style="font-weight:600;font-size:13px;margin-bottom:10px">🏦 Расширить хранилище</div>
+        <form id="expandForm">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="expandTicker" aria-label="Ресурс" style="width:210px"></select>
+            <input id="expandAmount" type="number" min="0.0001" step="any" required placeholder="сколько добавить" aria-label="сколько добавить" style="width:180px">
+            <button class="btn btn-secondary" type="submit">Расширить</button>
+          </div>
+          <div id="expandHint" class="lbl-inline" style="margin:8px 0"></div>
+        </form>
       </div>
 
       <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">

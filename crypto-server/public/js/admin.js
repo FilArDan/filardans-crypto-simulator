@@ -1394,7 +1394,46 @@ async function loadResources() {
     <td><button class="btn btn-secondary btn-sm" onclick="editResource('${r.ticker}')">Изменить</button>
       <button class="btn btn-dan btn-sm" onclick="deleteResource('${r.ticker}')" title="Удалить ресурс">🗑️</button></td>
   </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;color:var(--mu);padding:16px">Ресурсов пока нет. Создайте первый в форме ниже.</td></tr>`;
+  fillExpandForm();
 }
+
+// Расширение хранилища (правила — в game/production.js#expandVault)
+function fillExpandForm() {
+  const select = document.getElementById('expandTicker');
+  const old    = select.value;
+  select.replaceChildren(...allResources.map(r => new Option(`${r.name} (${r.ticker})`, r.ticker)));
+  if (allResources.some(r => r.ticker === old)) select.value = old;
+  updateExpandHint();
+}
+
+function updateExpandHint() {
+  const r   = allResources.find(x => x.ticker === document.getElementById('expandTicker').value);
+  const add = Math.max(0, parseFloat(document.getElementById('expandAmount').value) || 0);
+  let text  = '';
+  if (r) {
+    const perDay = 24 * r.perHour * allCompanies.reduce((sum, c) =>
+      sum + (c.plant?.resource === r.ticker && c.plant.producing ? c.plant.level : 0), 0);
+    text = `В хранилище будет ${fmt(r.vault + add, 0)}, тираж ${fmt(r.supply + add, 0)}. `
+      + (perDay > 0 ? `Работающим заводам хватит на ${fmt((r.vault + add) / perDay, 0)} дн.` : 'Сейчас этот ресурс никто не производит.')
+      + (add > 0 ? ` Сделки будут двигать цену слабее в ${fmt((r.supply + add) / r.supply, 1)} раза.` : '');
+  }
+  document.getElementById('expandHint').textContent = text;
+}
+
+(function initExpandForm() {
+  const form = document.getElementById('expandForm');
+  form.addEventListener('input', updateExpandHint);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const ticker = document.getElementById('expandTicker').value;
+    const amount = parseFloat(document.getElementById('expandAmount').value);
+    if (!confirm(`Добавить ${fmt(amount, 0)} в хранилище ${ticker}?\nУменьшить его обратно этой кнопкой нельзя.`)) return;
+    const res = await api('POST', '/api/admin/resource/expand', { ticker, amount });
+    if (res.error) { alert(res.error); return; }
+    document.getElementById('expandAmount').value = '';
+    await loadAdminData();
+  });
+})();
 
 // Грубая оценка для первого уровня: без спреда, комиссии и движения цены
 function resourceProfit(r, price = prices[r.ticker] || 0) {
@@ -1803,6 +1842,7 @@ async function loadAdminData() {
   await loadUnionsData();
   await loadResources();
   await loadCompaniesData();
+  updateExpandHint(); // нужны и ресурсы, и компании
   fillContractCoins();
   fillResourceInputs();
   await loadContracts();

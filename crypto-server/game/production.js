@@ -16,6 +16,7 @@ const HOUR_MS        = 3_600_000;
 const MAX_LEVEL      = 5;
 const STOCK_HOURS    = 24;    // склад вмещает столько часов выпуска
 const EXCHANGE_SHARE = 0.1;   // доля нового ресурса, которая сразу поступает на биржу
+const MAX_INPUTS     = 10;    // видов сырья в одном рецепте
 const EPS            = 1e-9;
 
 function cleanTicker(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); }
@@ -40,9 +41,12 @@ async function saveResource(body) {
     inputs:    {},
     unit:      String(body.unit || '').trim().slice(0, 12),
   };
-  for (const [rawInput, amount] of [[body.input, body.inputAmount], [body.input2, body.inputAmount2]]) {
-    const input = cleanTicker(rawInput);
-    if (!input) continue;
+  // inputs: [{ coin: 'IRON', amount: 1.5 }, …]
+  const inputs = Array.isArray(body.inputs) ? body.inputs : [];
+  if (inputs.length > MAX_INPUTS) throw new Error(`Видов сырья может быть не больше ${MAX_INPUTS}`);
+  for (const { coin, amount } of inputs) {
+    const input = cleanTicker(coin);
+    if (!input) throw new Error('Выбери сырьё в каждой строке');
     if (production.inputs[input]) throw new Error(`Сырьё ${input} указано дважды`);
     if (input === ticker) throw new Error('Ресурс не может быть сырьём для самого себя');
     if (!(await db.prices.findOne({ coin: input })) || await db.companies.findOne({ ticker: input }))

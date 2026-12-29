@@ -1367,16 +1367,6 @@ function fillContractCoins() {
 socket.on('contractsUpdate', async () => { loadContracts(); await loadResources(); loadCompaniesData(); });
 
 // ── РЕСУРСЫ (правила — в game/production.js) ──────────────────────────────────
-const RESOURCE_PRESETS = {
-  'Нефть':          { ticker: 'OIL',  unit: 'барр.', price: 80,   vol: 2,   liquidity: 0.25, supply: 50000,  perHour: 20,  unitCost: 50,   buildCost: 15000, input: '', inputAmount: '' },
-  'Полупроводники': { ticker: 'CHIP', unit: 'шт.', price: 400,  vol: 3,   liquidity: 0.25, supply: 20000,  perHour: 10,  unitCost: 220,  buildCost: 40000, input: 'OIL', inputAmount: 1 },
-  'Золото':         { ticker: 'GOLD', unit: 'унц.', price: 2000, vol: 0.7, liquidity: 0.25, supply: 5000,   perHour: 1,   unitCost: 1400, buildCost: 20000, input: '', inputAmount: '' },
-  'Древесина':      { ticker: 'WOOD', unit: 'м³', price: 15,   vol: 1.5, liquidity: 0.25, supply: 200000, perHour: 80,  unitCost: 10,   buildCost: 8000,  input: '', inputAmount: '' },
-  'Уголь':          { ticker: 'COAL', unit: 'т', price: 12, vol: 2, liquidity: 0.15, supply: 500000, perHour: 100, unitCost: 7, buildCost: 10000 },
-  'Сталь':          { ticker: 'STEEL', unit: 'т', price: 75, vol: 2, liquidity: 0.25, supply: 100000, perHour: 30, unitCost: 9, buildCost: 14000, input: 'IRON', inputAmount: 1.5, input2: 'COAL', inputAmount2: 1 },
-  'Пластик':        { ticker: 'PLAST', unit: 'т', price: 130, vol: 2.5, liquidity: 0.25, supply: 60000, perHour: 20, unitCost: 20, buildCost: 15000, input: 'OIL', inputAmount: 1 },
-};
-
 async function loadResources() {
   const list = await api('GET', '/api/admin/resources');
   if (!Array.isArray(list)) return;
@@ -1392,7 +1382,7 @@ async function loadResources() {
     <td>$${fmt(resourceProfit(r))}</td>
     <td><button class="btn btn-secondary btn-sm" onclick="editResource('${r.ticker}')">Изменить</button>
       <button class="btn btn-dan btn-sm" onclick="deleteResource('${r.ticker}')" title="Удалить ресурс">🗑️</button></td>
-  </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;color:var(--mu);padding:16px">Ресурсов пока нет. Выберите готовый ниже или задайте свой.</td></tr>`;
+  </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;color:var(--mu);padding:16px">Ресурсов пока нет. Создайте первый в форме ниже.</td></tr>`;
 }
 
 // Грубая оценка для первого уровня: без спреда, комиссии и движения цены
@@ -1421,19 +1411,45 @@ async function deleteResource(ticker) {
 
 function editResource(ticker) {
   const r = allResources.find(x => x.ticker === ticker);
-  const [[input, inputAmount] = [], [input2, inputAmount2] = []] = Object.entries(r.inputs);
-  fillResourceForm({ ticker, name: r.name, unit: r.unit || '', perHour: r.perHour, unitCost: r.unitCost, buildCost: r.buildCost, input, inputAmount, input2, inputAmount2 });
+  document.getElementById('resourceInputs').replaceChildren();
+  for (const [coin, amount] of Object.entries(r.inputs)) addResourceInput(coin, amount);
+  fillResourceForm({ ticker, name: r.name, unit: r.unit || '', perHour: r.perHour, unitCost: r.unitCost, buildCost: r.buildCost });
   document.getElementById('resourceForm').scrollIntoView({ block: 'center' });
 }
 
+// Строки «сырьё — количество»; без строк производству сырьё не нужно
+function addResourceInput(coin = '', amount = '') {
+  const row    = document.createElement('div');
+  const select = document.createElement('select');
+  const input  = document.createElement('input');
+  const remove = document.createElement('button');
+  row.style.cssText = 'display:flex;gap:8px;align-items:center;max-width:420px';
+  select.setAttribute('aria-label', 'Сырьё');
+  Object.assign(input, { type: 'number', min: '0', step: 'any', placeholder: 'сколько', value: amount });
+  Object.assign(remove, { type: 'button', className: 'btn btn-dan btn-sm', textContent: '✕', title: 'Убрать сырьё' });
+  remove.addEventListener('click', () => { row.remove(); updateResourceForm(); });
+  row.append(select, input, remove);
+  document.getElementById('resourceInputs').append(row);
+  fillResourceInputs();
+  select.value = coin;
+}
+
+function readResourceInputs() {
+  return [...document.getElementById('resourceInputs').children].map(row => ({
+    coin: row.querySelector('select').value, amount: row.querySelector('input').value,
+  }));
+}
+
 function fillResourceInputs() {
-  const { input, input2 } = document.getElementById('resourceForm').elements;
   const shares = new Set(allCompanies.map(c => c.ticker));
-  for (const select of [input, input2]) {
+  const coins  = COINS.filter(c => !shares.has(c));
+  for (const select of document.querySelectorAll('#resourceInputs select')) {
     const old = select.value;
-    select.replaceChildren(new Option('не нужно', ''), ...COINS.filter(c => !shares.has(c)).map(c => new Option(c, c)));
-    select.value = old;
-    if (select.selectedIndex < 0) select.value = '';
+    select.replaceChildren(new Option('выберите сырьё', ''), ...coins.map(c => {
+      const name = allResources.find(r => r.ticker === c)?.name;
+      return new Option(name ? `${name} (${c})` : c, c);
+    }));
+    select.value = coins.includes(old) ? old : '';
   }
 }
 
@@ -1448,9 +1464,7 @@ function updateResourceForm() {
   field.name.closest('label').hidden = !!coinMeta[ticker]?.isBase;
   const num = name => parseFloat(field[name].value) || 0;
   const price  = exists ? prices[ticker] : num('price');
-  const inputs = {};
-  if (field.input.value)  inputs[field.input.value]  = num('inputAmount');
-  if (field.input2.value) inputs[field.input2.value] = num('inputAmount2');
+  const inputs = Object.fromEntries(readResourceInputs().map(({ coin, amount }) => [coin, parseFloat(amount) || 0]));
   const profit = resourceProfit({ perHour: num('perHour'), unitCost: num('unitCost'), inputs }, price);
   const emptyVault = exists && !(coinMeta[ticker]?.vaultRemaining > 0);
   document.getElementById('resourceHint').textContent = emptyVault
@@ -1462,26 +1476,16 @@ function updateResourceForm() {
 
 (function initResourceForm() {
   const form = document.getElementById('resourceForm');
-  document.getElementById('resourcePresets').append(...Object.entries(RESOURCE_PRESETS).map(([name, preset]) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn btn-secondary btn-sm';
-    btn.textContent = name;
-    btn.addEventListener('click', () => {
-      const missing = [preset.input, preset.input2].find(coin => coin && !COINS.includes(coin));
-      if (missing) { alert(`Сначала создайте ресурс ${missing}: он нужен как сырьё.`); return; }
-      fillResourceForm({ name, input: '', inputAmount: '', input2: '', inputAmount2: '', ...preset });
-    });
-    return btn;
-  }));
+  document.getElementById('addResourceInput').addEventListener('click', () => { addResourceInput(); updateResourceForm(); });
   form.addEventListener('input', updateResourceForm);
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    const body = Object.fromEntries(new FormData(form));
+    const body = { ...Object.fromEntries(new FormData(form)), inputs: readResourceInputs() };
     body.vol = parseFloat(body.vol) / 100;
     const res = await api('POST', '/api/admin/resource/save', body);
     if (res.error) { alert(res.error); return; }
     form.reset();
+    document.getElementById('resourceInputs').replaceChildren();
     updateResourceForm();
     await loadAdminData();
   });

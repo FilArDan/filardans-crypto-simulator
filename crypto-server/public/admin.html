@@ -574,7 +574,6 @@
 
       <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">
         <div style="font-weight:600;font-size:13px;margin-bottom:10px">➕ Создать или изменить ресурс</div>
-        <div id="resourcePresets" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
         <form id="resourceForm">
           <div class="create-grid">
             <label class="fld">Тикер * <input name="ticker" type="text" maxlength="8" placeholder="OIL" required style="text-transform:uppercase"></label>
@@ -588,11 +587,10 @@
             <label class="fld">Выпуск в час на уровень <input name="perHour" type="number" min="0.0001" step="any" required></label>
             <label class="fld">Расходы на единицу ($) <input name="unitCost" type="number" min="0" step="any" required></label>
             <label class="fld">Постройка ($) <input name="buildCost" type="number" min="0" step="any" required></label>
-            <label class="fld">Сырьё <select name="input"></select></label>
-            <label class="fld">Сырья на единицу <input name="inputAmount" type="number" min="0" step="any" placeholder="1"></label>
-            <label class="fld">Второе сырьё <select name="input2"></select></label>
-            <label class="fld">Второго на единицу <input name="inputAmount2" type="number" min="0" step="any" placeholder="1"></label>
           </div>
+          <div style="font-weight:600;font-size:13px;margin:12px 0 8px">Сырьё на единицу продукции</div>
+          <div id="resourceInputs" class="stack"></div>
+          <button class="btn btn-secondary btn-sm" type="button" id="addResourceInput" style="margin-top:8px">➕ Добавить сырьё</button>
           <div id="resourceHint" class="lbl-inline" style="margin:8px 0"></div>
           <button class="btn btn-secondary" type="submit">🏭 Сохранить ресурс</button>
         </form>

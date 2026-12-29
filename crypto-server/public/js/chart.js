@@ -7,13 +7,6 @@ const BASE_COIN_COLORS = {
   DOGE: '#c2a633'
 };
 
-// Размер свечи — 3 тика подряд при текущей скорости тика (5с). Раньше было
-// 30с (6 тиков) — при низкой волатильности между тиками многие свечи
-// получались почти плоскими (O≈H≈L≈C), а сам график выглядел разрежённым,
-// с большими пустыми промежутками между редкими свечами.
-const CANDLE_INTERVAL_MS = 15_000;
-const MAX_HISTORY_POINTS = 7500;
-
 function coinColor(ticker) {
   if (BASE_COIN_COLORS[ticker]) return BASE_COIN_COLORS[ticker];
   let hash = 0;
@@ -24,28 +17,30 @@ function coinColor(ticker) {
   return `hsl(${hue}, 65%, 58%)`;
 }
 
-// Храним полную историю: { price, ts }
-const priceHistory = {};
-// Монеты, для которых игрок явно запросил всю историю (кнопка "Показать всю
-// историю") — как только это случилось, addPricePoint() перестаёт обрезать
-// массив до MAX_HISTORY_POINTS (иначе следующий же тик срезал бы обратно).
-const fullHistoryLoaded = new Set();
+
+// ── Данные графика ───────────────────────────────────────────────────────────
+// Сервер отдаёт готовые свечи за выбранный период (/api/candles), дальше их
+// продолжают тики из сокета. Линия рисуется по ценам закрытия тех же свечей.
+// Третье число — сколько серверных свечей складывать в одну в режиме «Свечи»:
+// для линии нужен мелкий шаг, а свечи при нём сливались бы в чёрточки.
+const RANGES = [['1h', '1ч', 4], ['6h', '6ч', 5], ['24h', '24ч', 3], ['7d', '7д', 4], ['all', 'Всё', 3]];
+const chartData = {}; // тикер → { range, step, bars: [{ t, o, h, l, c }] }
+let chartRange  = '24h';
+
 let selectedCoin = 'BTC';
 let chart        = null;
-let seriesMap     = {}; // coin -> ISeriesApi (одна серия на монету, живёт постоянно)
-let smaSeries    = null; // индикатор SMA(20) — только для выбранной монеты, не живёт в compare
+let seriesMap    = {};   // тикер → серия на графике (только показанные активы)
+let smaSeries    = null; // SMA(20) по закрытиям, только в режиме «Свечи»
 const SMA_PERIOD = 20;
 let chartMode    = 'line'; // 'line' | 'candles' | 'compare'
-let chartCoins   = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'];
+let chartCoins   = [];
 let tooltipEl    = null;
 let refreshLegendBox = null; // выставляется в setupTooltip(), дёргается из updateLiveSeries()
 
-// ── Режим «Сравнение» ──────────────────────────────────────────────────────────
-// Несколько монет на одном графике, нормализованные к 100% от первой точки
-// загруженной истории — так сравнивается изменение в процентах, а не
-// абсолютная цена (иначе BTC по $40000 визуально задавил бы DOGE по $0,07).
-let compareCoins     = new Set();
-let compareBaselines = {}; // coin -> цена первой точки, зафиксированная на момент rebuild
+// ── Режим «Сравнение» ────────────────────────────────────────────────────────
+// Несколько активов на одном графике в процентах от начала периода: в деньгах
+// BTC по 40 000 задавил бы DOGE по 0,07.
+let compareCoins = new Set();
 
 // ── Инструменты рисования (линия тренда, горизонтальная линия) ───────────────
 // Lightweight Charts (в отличие от платной TradingView Charting Library) не
@@ -80,274 +75,180 @@ function drawingsFor(coin) {
   return drawings[coin];
 }
 
+function shownCoins() {
+  return chartMode === 'compare' ? [...compareCoins] : [selectedCoin];
+}
+
+function barsOf(coin) {
+  const data = chartData[coin];
+  return data && data.range === chartRange ? data.bars : [];
+}
+
+// Цена начала периода. Закрытие первой свечи, а не открытие: от неё же сервер
+// считает изменение за 24 ч (changeOver), и цвет графика совпадает с процентом.
+const startPrice = coin => barsOf(coin)[0]?.c ?? 0;
+
+// То, что рисуется: в режиме «Свечи» — укрупнённые свечи
+function viewBars(coin) {
+  const bars = barsOf(coin);
+  if (chartMode !== 'candles' || !bars.length) return bars;
+  const size = chartData[coin].step * RANGES.find(([range]) => range === chartRange)[2];
+  const out = [];
+  for (const b of bars) {
+    const t = Math.floor(b.t / size) * size;
+    const last = out.at(-1);
+    if (last && last.t === t) {
+      last.h = Math.max(last.h, b.h);
+      last.l = Math.min(last.l, b.l);
+      last.c = b.c;
+    } else out.push({ ...b, t });
+  }
+  return out;
+}
+
 function updateChartCoins(coins) {
-  const prev = chartCoins;
   chartCoins = coins;
-  // Новые тикеры (в первую очередь кастомные монеты/компании — initChart()
-  // при входе подгружает сохранённую историю только для дефолтного набора
-  // из 5 базовых монет, остальные становятся известны клиенту только тут,
-  // позже) — раньше просто заводили пустой массив и график по ним рисовал
-  // лишь то, что накопилось "вживую" с момента открытия вкладки, хотя на
-  // сервере вся история давно сохранена. Подгружаем её так же, как
-  // loadSavedHistory() делает при старте.
-  const newCoins = coins.filter(c => !priceHistory[c]);
-  newCoins.forEach(c => { priceHistory[c] = []; });
-  if (newCoins.length) {
-    Promise.all(newCoins.map(c => fetchCoinHistory(c).then(hist => {
-      if (hist) priceHistory[c] = hist;
-    }))).then(() => { if (chart) rebuildAllSeriesData(); });
-  }
+  Object.keys(chartData).forEach(c => { if (!coins.includes(c)) delete chartData[c]; });
   if (!coins.includes(selectedCoin)) selectedCoin = coins[0] || 'BTC';
-  const changed = prev.length !== coins.length || prev.some((c, i) => c !== coins[i]);
-  if (changed) {
-    renderChartTabs();
-    if (chart) ensureAllSeries(); // создать серии для новых монет, если появились
-  }
+  const before = compareCoins.size;
+  compareCoins.forEach(c => { if (!coins.includes(c)) compareCoins.delete(c); });
+  renderChartTabs();
+  if (chart && compareCoins.size !== before) showChart();
 }
 
 function addPricePoint(prices) {
   const now = Date.now();
-  chartCoins.forEach(c => {
-    if (prices[c] == null) return;
-    if (!priceHistory[c]) priceHistory[c] = [];
+  for (const [coin, data] of Object.entries(chartData)) {
+    const price = prices[coin];
+    if (price == null) continue;
+    const last = data.bars[data.bars.length - 1];
     // Время не должно идти назад (часы игрока могут отставать от серверных) —
-    // иначе Lightweight Charts отклонит точку с исключением.
-    const prev = priceHistory[c][priceHistory[c].length - 1];
-    priceHistory[c].push({ price: prices[c], ts: prev ? Math.max(now, prev.ts) : now });
-    if (!fullHistoryLoaded.has(c) && priceHistory[c].length > MAX_HISTORY_POINTS) {
-      priceHistory[c].splice(0, priceHistory[c].length - MAX_HISTORY_POINTS);
+    // иначе Lightweight Charts отклонит точку с исключением
+    const t = Math.max(Math.floor(now / data.step) * data.step, last ? last.t : 0);
+    if (last && last.t === t) {
+      last.h = Math.max(last.h, price);
+      last.l = Math.min(last.l, price);
+      last.c = price;
+    } else {
+      const o = last ? last.c : price;
+      data.bars.push({ t, o, h: Math.max(o, price), l: Math.min(o, price), c: price });
     }
-  });
-  // Обновляем ВСЕ серии (даже скрытые) — точечно, без setData, поэтому дёшево
+  }
   updateLiveSeries();
 }
 
-// ── Загрузка сохранённой истории с сервера (одна монета) ─────────────────────
-async function fetchCoinHistory(coin) {
-  try {
-    const resp = await fetch(`/api/price-history?coin=${coin}&limit=${MAX_HISTORY_POINTS}`);
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    if (!Array.isArray(data) || !data.length) return null;
-    // Сервер отдаёт реальные ts (а не только цену) — важно при прореживании
-    // всей истории актива: точки идут неравномерно по времени, синтетические
-    // "через секунду" метки исказили бы шкалу времени на графике.
-    return data
-      .map(d => ({ price: Number(d.price), ts: Number(d.ts) }))
-      .filter(d => Number.isFinite(d.price) && Number.isFinite(d.ts));
-  } catch (_) {
-    return null; // нет доступа — пропускаем
-  }
+async function fetchBars(coin, range) {
+  const resp = await fetch(`/api/candles?coin=${encodeURIComponent(coin)}&range=${range}`);
+  const data = await resp.json();
+  if (!resp.ok || data.error) throw new Error(data.error || resp.status);
+  // Свеча открывается ценой закрытия предыдущей, иначе между ними видны ступеньки
+  let prev = null;
+  const bars = data.bars.map(([t, open, h, l, c]) => {
+    const o = prev ?? open;
+    prev = c;
+    return { t, o, h: Math.max(h, o), l: Math.min(l, o), c };
+  });
+  return { range, step: data.step, bars };
 }
 
-async function loadSavedHistory() {
-  for (const coin of chartCoins) {
-    const hist = await fetchCoinHistory(coin);
-    if (hist) priceHistory[coin] = hist;
-  }
-}
-
-// ── Догрузка после обрыва связи ──────────────────────────────────────────────
-// Пока планшет спит или вкладка в фоне, сокет отключается и тики до клиента не
-// доходят — на графике оставалась дыра до обновления страницы.
-async function reloadHistoryAfterGap() {
-  const startedAt = Date.now();
-  await Promise.all(chartCoins.map(async c => {
-    const fresh = await fetchCoinHistory(c);
-    if (!fresh || !fresh.length) return; // не загрузилось — оставляем, что было
-    const firstTs = fresh[0].ts;
-    const lastTs  = fresh[fresh.length - 1].ts;
-    const current = priceHistory[c] || [];
-    // «Вся история» длиннее окна сервера — её старую часть сохраняем
-    const older = fullHistoryLoaded.has(c) ? current.filter(d => d.ts < firstTs) : [];
-    // Тики, пришедшие по сокету, пока шёл запрос
-    const newer = current.filter(d => d.ts >= startedAt && d.ts > lastTs);
-    priceHistory[c] = older.concat(fresh, newer);
+// Загрузить недостающие данные и перерисовать. force — перезапросить всё.
+async function loadBars({ force = false, fit = true } = {}) {
+  const range  = chartRange;
+  const needed = shownCoins().filter(c => force || chartData[c]?.range !== range);
+  let failed = false;
+  await Promise.all(needed.map(async c => {
+    try {
+      const data = await fetchBars(c, range);
+      if (range === chartRange) chartData[c] = data; // период могли сменить, пока шёл запрос
+    } catch (_) { failed = true; }
   }));
-  if (chart) rebuildAllSeriesData(false); // масштаб игрока не сбрасываем
+  if (range !== chartRange) return;
+  if (chart) rebuildAllSeriesData(fit);
+  updateInfoLabel(failed);
 }
 
-// ── "Показать всю историю" — по кнопке, без даунсемплинга/прореживания ───────
-// По умолчанию грузим/держим только последние MAX_HISTORY_POINTS (быстро для
-// всех) — игроку, которому реально нужна вся история актива с начала, это
-// отдаётся отдельно и явно, а не всегда и всем сразу (при тике в 5с история
-// растёт на ~17 тыс. точек в сутки на актив — тянуть это на каждый заход
-// на страницу было бы тяжело и для сервера, и для телефонов).
-function updateFullHistoryButton() {
-  const btn = document.getElementById('loadFullHistoryBtn');
-  if (!btn) return;
-  const loaded = fullHistoryLoaded.has(selectedCoin);
-  btn.textContent = loaded ? '✅ Вся история загружена' : '📜 Показать всю историю';
-  btn.disabled = loaded;
+// Открыть график выбранного актива
+function showChart() {
+  createChartInstance();
+  return loadBars();
 }
 
-async function loadFullHistory() {
-  const coin = selectedCoin;
-  const btn = document.getElementById('loadFullHistoryBtn');
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Загрузка…'; }
-  try {
-    const resp = await fetch(`/api/price-history?coin=${coin}&full=1`);
-    if (!resp.ok) return;
-    const data = await resp.json();
-    if (!Array.isArray(data) || !data.length) return;
-    priceHistory[coin] = data
-      .map(d => ({ price: Number(d.price), ts: Number(d.ts) }))
-      .filter(d => Number.isFinite(d.price) && Number.isFinite(d.ts));
-    fullHistoryLoaded.add(coin);
-    if (chart) rebuildAllSeriesData();
-  } finally {
-    updateFullHistoryButton();
-  }
+// Пока планшет спит или вкладка в фоне, тики до клиента не доходят — после
+// переподключения берём свежие свечи, масштаб игрока не сбрасываем.
+function reloadHistoryAfterGap() {
+  const shown = shownCoins();
+  Object.keys(chartData).forEach(c => { if (!shown.includes(c)) delete chartData[c]; });
+  if (chart) return loadBars({ force: true, fit: false });
 }
 
-// ── Табы монет (выше графика) ──────────────────────────────────────────────────
-// В режиме «Сравнение» табы работают как чекбоксы (мультивыбор), а не
-// переключатель одной активной монеты.
+// ── Кнопки над графиком ──────────────────────────────────────────────────────
+function renderChartButtons() {
+  const button = (on, action, text) => `<button type="button" class="seg-btn${on ? ' on' : ''}" onclick="${action}">${text}</button>`;
+  document.getElementById('chartModeToggle').innerHTML =
+    [['line', 'Линия'], ['candles', 'Свечи'], ['compare', 'Сравнение']]
+      .map(([mode, text]) => button(chartMode === mode, `setChartMode('${mode}')`, text)).join('');
+  document.getElementById('chartRanges').innerHTML =
+    RANGES.map(([range, text]) => button(chartRange === range, `setChartRange('${range}')`, text)).join('');
+}
+
+// Выбор активов нужен только для сравнения
 function renderChartTabs() {
   const legend = document.getElementById('chartLegend');
-  if (!legend) return;
-  const compare = chartMode === 'compare';
-  // Табы монет раньше были всегда скрыты (страница актива держит фокус на
-  // одной монете) — единственный режим, где выбор нескольких монет вообще
-  // имеет смысл, это сравнение, поэтому показываем панель только тогда.
-  legend.style.display = compare ? '' : 'none';
-  const coinBtns = chartCoins.map(c => {
-    const on      = compare ? compareCoins.has(c) : c === selectedCoin;
-    const handler = compare ? `toggleCompareCoin('${c}')` : `selectCoin('${c}')`;
-    return `<button class="ctab${on ? ' on' : ''}" data-coin="${c}" onclick="${handler}">${c}</button>`;
-  }).join('');
-  legend.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:8px">${coinBtns}</div>`;
-}
-
-// ── Переключатель режима (Линия / Свечи / Сравнение) ──────────────────────────
-function renderChartModeToggle() {
-  const wrap = document.getElementById('chartModeToggle');
-  if (!wrap) return;
-  wrap.innerHTML = `
-    <button class="chart-mode-btn${chartMode === 'line' ? ' on' : ''}" onclick="setChartMode('line')">Линия</button>
-    <button class="chart-mode-btn${chartMode === 'candles' ? ' on' : ''}" onclick="setChartMode('candles')">Свечи</button>
-    <button class="chart-mode-btn${chartMode === 'compare' ? ' on' : ''}" onclick="setChartMode('compare')">Сравнение</button>
-  `;
+  legend.classList.toggle('hidden', chartMode !== 'compare');
+  legend.innerHTML = chartCoins.map(c =>
+    `<button type="button" class="ctab${compareCoins.has(c) ? ' on' : ''}" onclick="toggleCompareCoin('${c}')">${c}</button>`).join('');
 }
 
 function setChartMode(mode) {
   if (mode === chartMode) return;
   chartMode = mode;
-  if (mode === 'compare' && compareCoins.size === 0) compareCoins.add(selectedCoin);
-  if (mode === 'compare') { drawTool = null; cancelPendingDrawing(); } // рисование недоступно в "Сравнении"
-  renderChartModeToggle();
-  renderChartTabs(); // смысл "on"/клика на табах меняется вместе с режимом
-  createChartInstance(); // пересоздаём все серии, т.к. тип серии зависит от режима
-}
-
-// ── Переключение монеты в режиме «Сравнение»: мультивыбор, минимум одна ──────
-function toggleCompareCoin(coin) {
-  if (compareCoins.has(coin)) {
-    if (compareCoins.size <= 1) return; // держим на графике хотя бы одну монету
-    compareCoins.delete(coin);
-  } else {
-    compareCoins.add(coin);
+  if (mode === 'compare') {
+    compareCoins = new Set([selectedCoin]);
+    drawTool = null; // рисование недоступно в «Сравнении»
+    cancelPendingDrawing();
   }
+  renderChartButtons();
   renderChartTabs();
-  Object.entries(seriesMap).forEach(([c, s]) => s.applyOptions({ visible: compareCoins.has(c) }));
-  rebuildAllSeriesData(); // набор монет поменялся — пересчитываем нормализацию
-  updateInfoLabel();
+  showChart();
 }
 
-async function initChart() {
-  await loadSavedHistory();
-  renderChartTabs();
-  renderChartModeToggle();
-  createChartInstance();
-}
-
-// ── Переключение монеты: ТОЛЬКО смена видимости, без setData ─────────────────
-function selectCoin(coin) {
-  selectedCoin = coin;
-  document.querySelectorAll('.ctab').forEach(b =>
-    b.classList.toggle('on', b.dataset.coin === coin));
-
-  Object.entries(seriesMap).forEach(([c, s]) => {
-    s.applyOptions({ visible: c === coin });
-  });
-
-  if (chart) chart.timeScale().fitContent();
-  updateSmaData(); // SMA — серия только выбранной монеты, сменился выбор — пересчитать
-  updateInfoLabel();
-  updateFullHistoryButton();
+function setChartRange(range) {
+  if (range === chartRange) return;
+  chartRange = range;
   cancelPendingDrawing();
-  renderDrawToolbar();
-  redrawOverlay();
-  if (refreshLegendBox) refreshLegendBox();
+  renderChartButtons();
+  showChart();
 }
 
-function getHistory(coin) {
-  return (priceHistory[coin] || []).filter(d => typeof d.price === 'number' && isFinite(d.price));
+function toggleCompareCoin(coin) {
+  if (!compareCoins.has(coin)) compareCoins.add(coin);
+  else if (compareCoins.size > 1) compareCoins.delete(coin); // хотя бы один остаётся
+  else return;
+  renderChartTabs();
+  showChart();
 }
 
-// Макс/мин цена за последние 24 часа — из уже загруженной в памяти истории
-// (той же, что рисует график), без отдельного запроса к серверу. Если
-// загруженной истории меньше суток (например, актив только что создан, или
-// ещё не нажимали "Показать всю историю") — просто берём всё, что есть.
-function get24hStats(coin) {
-  const hist = getHistory(coin);
-  if (!hist.length) return null;
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  const windowed = hist.filter(d => d.ts >= cutoff);
-  const points = windowed.length ? windowed : hist;
-  let high = -Infinity, low = Infinity;
-  points.forEach(d => { if (d.price > high) high = d.price; if (d.price < low) low = d.price; });
-  return { high, low };
+function initChart() {
+  renderChartButtons();
+  renderChartTabs();
 }
 
-function toLwcTime(ts) {
-  return Math.floor(ts / 1000);
-}
+const toLwcTime = ts => Math.floor(ts / 1000);
 
-// Для свежих точек (моложе 24ч) — просто время, как и раньше. Для точек
-// старше суток (актуально теперь, когда "Показать всю историю" реально
-// может утащить за много дней назад) добавляем дату — иначе "14:32:10" в
-// тултипе наведения ничего не говорит о том, какой это вообще день.
+// Копейки важны только у дешёвых активов
+const chartDecimals = coin => ((barsOf(coin).at(-1)?.c ?? 1) < 1 ? 4 : 2);
+const chartPrice = (v, coin) => {
+  const dec = chartDecimals(coin);
+  return Number(v).toLocaleString(LOCALE, { minimumFractionDigits: dec, maximumFractionDigits: dec });
+};
+
+// Для точек моложе суток — только время, для старых ещё и дата
 function formatTickTime(ts) {
   const d = new Date(ts);
   const isOld = Date.now() - ts > 24 * 60 * 60 * 1000;
   return d.toLocaleString(LOCALE, isOld
     ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }
     : { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
-
-// Свеча открывается ценой закрытия предыдущей: в ней всего 3–4 тика, и если
-// открывать её первым тиком, между соседними свечами видны ступеньки.
-function aggregateCandles(history, bucketMs) {
-  const bars = [];
-  let bar = null;
-  history.forEach(d => {
-    const time = toLwcTime(Math.floor(d.ts / bucketMs) * bucketMs);
-    if (!bar || time > bar.time) {
-      const open = bar ? bar.close : d.price;
-      bar = { time, open, high: open, low: open, close: open };
-      bars.push(bar);
-    }
-    bar.high  = Math.max(bar.high, d.price);
-    bar.low   = Math.min(bar.low, d.price);
-    bar.close = d.price;
-  });
-  return bars;
-}
-
-// Последние count свечей — без пересборки всей истории на каждый тик
-function latestCandles(history, bucketMs, count) {
-  let i = history.length;
-  let bucket = null;
-  for (let found = 0; i > 0; i--) {
-    const b = Math.floor(history[i - 1].ts / bucketMs);
-    if (b === bucket) continue;
-    if (found === count) break;
-    bucket = b;
-    found++;
-  }
-  // Ещё один тик слева даёт цену открытия первой из нужных свечей
-  return aggregateCandles(history.slice(Math.max(0, i - 1)), bucketMs).slice(-count);
 }
 
 function getUpDownColors() {
@@ -357,378 +258,172 @@ function getUpDownColors() {
   return { up, dn };
 }
 
-// Схлопывает точки в одну секунду в одну (берём последнюю цену в секунде).
-// Важно: НЕ сдвигаем время вперёд искусственно (как раньше), иначе время в
-// setData() расходится с реальным временем, которое шлёт updateLiveSeries()
-// через series.update() — а Lightweight Charts требует строго неубывающее
-// время и кидает исключение, если live-апдейт приходит с временем меньше
-// уже отрисованного. Именно это "ронял" линейный график после переключения
-// с свечей на линию.
-function dedupAscending(points) {
+function computeSMA(bars, period) {
   const out = [];
-  points.forEach(p => {
-    const point = { ...p };
-    const last = out[out.length - 1];
-    if (last && point.time === last.time) {
-      out[out.length - 1] = point; // та же секунда — просто обновляем значение
-    } else if (last && point.time < last.time) {
-      // время не может идти назад (ts монотонны), но на всякий случай не ломаем порядок
-      return;
-    } else {
-      out.push(point);
-    }
+  let sum = 0;
+  bars.forEach((b, i) => {
+    sum += b.c;
+    if (i >= period) sum -= bars[i - period].c;
+    if (i >= period - 1) out.push({ time: toLwcTime(b.t), value: sum / period });
   });
   return out;
 }
 
-// ── Индикатор SMA(20) — только для выбранной монеты, одна серия (не per-coin,
-// в отличие от основных ценовых серий) — т.к. это дополнительный слой поверх
-// текущего выбора, а не отдельный актив. В режиме "Сравнение" не имеет
-// смысла (там серия в процентах от базовой точки, а не в цене).
-// В режиме «Свечи» считается по закрытиям свечей: график отводит место под
-// каждый момент времени любой серии, и SMA по тикам раздвигала бы свечи.
-function smaSource(hist) {
-  return chartMode === 'candles'
-    ? aggregateCandles(hist, CANDLE_INTERVAL_MS).map(b => ({ price: b.close, ts: b.time * 1000 }))
-    : hist;
+// Точка серии для свечи — в том виде, который нужен текущему режиму
+function seriesPoint(coin, bar) {
+  const time = toLwcTime(bar.t);
+  if (chartMode === 'candles') return { time, open: bar.o, high: bar.h, low: bar.l, close: bar.c };
+  if (chartMode === 'compare') return { time, value: (bar.c / startPrice(coin)) * 100 };
+  return { time, value: bar.c };
 }
-
-function computeSMA(hist, period) {
-  if (hist.length < period) return [];
-  const out = [];
-  let sum = 0;
-  for (let i = 0; i < hist.length; i++) {
-    sum += hist[i].price;
-    if (i >= period) sum -= hist[i - period].price;
-    if (i >= period - 1) out.push({ time: toLwcTime(hist[i].ts), value: sum / period });
-  }
-  return dedupAscending(out);
-}
-
-function latestSmaPoint(coin) {
-  const hist = getHistory(coin);
-  if (chartMode === 'candles') {
-    const bars = latestCandles(hist, CANDLE_INTERVAL_MS, SMA_PERIOD);
-    if (bars.length < SMA_PERIOD) return null;
-    return { time: bars[bars.length - 1].time, value: bars.reduce((s, b) => s + b.close, 0) / SMA_PERIOD };
-  }
-  if (hist.length < SMA_PERIOD) return null;
-  const slice = hist.slice(-SMA_PERIOD);
-  const avg = slice.reduce((s, d) => s + d.price, 0) / SMA_PERIOD;
-  return { time: toLwcTime(hist[hist.length - 1].ts), value: avg };
-}
-
-function ensureSmaSeries() {
-  const label = document.getElementById('smaLabel');
-  if (chartMode === 'compare') {
-    if (smaSeries) { chart.removeSeries(smaSeries); smaSeries = null; }
-    if (label) label.classList.add('hidden');
-    return;
-  }
-  if (!smaSeries) {
-    smaSeries = chart.addSeries(LightweightCharts.LineSeries, {
-      color: 'rgba(130,170,255,.9)',
-      lineWidth: 1,
-      priceLineVisible: false,
-      lastValueVisible: false,
-      crosshairMarkerVisible: false,
-    });
-  }
-  if (label) label.classList.remove('hidden');
-}
-
-function updateSmaData() {
-  if (!smaSeries) return;
-  smaSeries.setData(computeSMA(smaSource(getHistory(selectedCoin)), SMA_PERIOD));
-}
-
 
 function createChartInstance() {
   const container = document.getElementById('priceChart');
   if (!container) return;
 
+  const css  = getComputedStyle(document.documentElement);
   const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  const gc   = dark ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.07)';
-  const tc   = getComputedStyle(document.documentElement).getPropertyValue('--mu').trim();
+  const gc   = dark ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.06)';
 
-  if (chart) { chart.remove(); chart = null; }
-  seriesMap = {};
-  smaSeries = null; // chart.remove() уже уничтожил старую серию вместе с графиком
+  if (chart) chart.remove(); // вместе с ним исчезают и все серии
+  smaSeries = null;
 
   chart = LightweightCharts.createChart(container, {
-    layout: { background: { type: 'solid', color: 'transparent' }, textColor: tc },
-    grid: { vertLines: { color: gc }, horzLines: { color: gc } },
-    rightPriceScale: { borderColor: gc },
+    layout: { background: { type: 'solid', color: 'transparent' }, textColor: css.getPropertyValue('--mu').trim(), fontFamily: 'Inter, sans-serif' },
+    grid: { vertLines: { visible: false }, horzLines: { color: gc } },
+    rightPriceScale: { borderVisible: false },
+    // Библиотека считает время в UTC, показываем местное
+    localization: { timeFormatter: time => formatTickTime(time * 1000) },
     timeScale: {
       borderColor: gc,
       timeVisible: true,
-      secondsVisible: chartMode !== 'candles',
-      // По умолчанию Lightweight Charts не даёт сжать бары уже 0.5px —
-      // при истории в тысячи точек (см. прореживание в /api/price-history)
-      // это мешает раззумиться и увидеть её целиком одним экраном.
-      minBarSpacing: 0.02,
+      secondsVisible: false,
       tickMarkFormatter: (time, tickMarkType) => {
         const d = new Date(time * 1000);
-        const hh = d.getHours().toString().padStart(2, '0');
-        const mm = d.getMinutes().toString().padStart(2, '0');
-        // Lightweight Charts сама помечает, где на оси проходит граница дня/
-        // месяца/года (а не только "год тиков назад" — считает по самим
-        // данным) — на этих делениях показываем дату, а не время. Раньше
-        // всегда было только "ЧЧ:ММ", и при просмотре истории за несколько
-        // дней/недель ("Показать всю историю") по оси было не понять, где
-        // заканчивается один день и начинается следующий.
-        if (tickMarkType === LightweightCharts.TickMarkType.Year) return d.getFullYear().toString();
-        if (tickMarkType === LightweightCharts.TickMarkType.Month) {
-          return d.toLocaleDateString(LOCALE, { month: 'short' });
-        }
-        if (tickMarkType === LightweightCharts.TickMarkType.DayOfMonth) {
-          return d.toLocaleDateString(LOCALE, { day: '2-digit', month: '2-digit' });
-        }
-        return `${hh}:${mm}`;
+        const { Year, Month, DayOfMonth } = LightweightCharts.TickMarkType;
+        if (tickMarkType === Year)       return String(d.getFullYear());
+        if (tickMarkType === Month)      return d.toLocaleDateString(LOCALE, { month: 'short' });
+        if (tickMarkType === DayOfMonth) return d.toLocaleDateString(LOCALE, { day: '2-digit', month: '2-digit' });
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       },
     },
-    crosshair: {
-      mode: LightweightCharts.CrosshairMode.Normal,
-      // Цена показывается штатной плашкой на ценовой оси справа (как в
-      // TradingView/CMC) — не плавающей подсказкой за курсором.
-      horzLine: { labelVisible: true },
-    },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     autoSize: true,
   });
 
-  ensureAllSeries();
-  rebuildAllSeriesData();
-  ensureSmaSeries();
-  updateSmaData();
-  setupTooltip(container, dark, gc);
+  setupTooltip(container, gc);
   setupDrawing(container);
   renderDrawToolbar();
-  updateInfoLabel();
-  updateFullHistoryButton();
+  rebuildAllSeriesData();
 }
 
-// ── Гарантирует, что для каждой монеты есть своя серия ────────────────────────
-function ensureAllSeries() {
-  chartCoins.forEach(c => {
-    if (seriesMap[c]) return;
-    seriesMap[c] = createSeriesForCoin(c);
-  });
-  // Удаляем серии монет, которых больше нет в chartCoins (удалённые кастомные монеты)
-  Object.keys(seriesMap).forEach(c => {
-    if (!chartCoins.includes(c)) {
-      chart.removeSeries(seriesMap[c]);
-      delete seriesMap[c];
-    }
-  });
-}
-
-function createSeriesForCoin(c) {
-  const col = coinColor(c);
-
+function createSeriesForCoin(coin) {
+  const { up, dn } = getUpDownColors();
   if (chartMode === 'compare') {
-    const percentFormat = {
-      type: 'custom',
-      formatter: (v) => (v - 100 >= 0 ? '+' : '') + (v - 100).toFixed(2) + '%',
-    };
     return chart.addSeries(LightweightCharts.LineSeries, {
-      visible: compareCoins.has(c),
-      color: col,
-      lineWidth: 2,
-      priceLineVisible: false,
-      lastValueVisible: true,
-      priceFormat: percentFormat,
+      color: coinColor(coin), lineWidth: 2, priceLineVisible: false,
+      priceFormat: { type: 'custom', formatter: v => (v >= 100 ? '+' : '') + (v - 100).toFixed(2) + '%' },
     });
   }
-
-  const visible = c === selectedCoin;
-  const priceFormat = {
-    type: 'custom',
-    formatter: (v) => 'USC ' + Number(v).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-  };
-
+  const priceFormat = { type: 'custom', minMove: 10 ** -chartDecimals(coin), formatter: v => chartPrice(v, coin) };
   if (chartMode === 'candles') {
-    const { up, dn } = getUpDownColors();
     return chart.addSeries(LightweightCharts.CandlestickSeries, {
-      visible,
-      upColor: up, downColor: dn,
-      borderUpColor: up, borderDownColor: dn,
-      wickUpColor: up, wickDownColor: dn,
-      priceFormat,
+      upColor: up, downColor: dn, borderUpColor: up, borderDownColor: dn, wickUpColor: up, wickDownColor: dn, priceFormat,
     });
   }
-  return chart.addSeries(LightweightCharts.AreaSeries, {
-    visible,
-    lineColor: col,
-    topColor: col.startsWith('hsl') ? col.replace(')', ', 0.25)').replace('hsl(', 'hsla(') : col + '40',
-    bottomColor: col.startsWith('hsl') ? col.replace(')', ', 0.02)').replace('hsl(', 'hsla(') : col + '05',
-    lineWidth: 2,
-    priceLineVisible: false,
-    lastValueVisible: true,
-    priceFormat,
+  // Выше цены начала периода — зелёное, ниже — красное
+  const start  = startPrice(coin);
+  const series = chart.addSeries(LightweightCharts.BaselineSeries, {
+    baseValue: { type: 'price', price: start },
+    topLineColor: up, topFillColor1: up + '55', topFillColor2: up + '0d',
+    bottomLineColor: dn, bottomFillColor1: dn + '0d', bottomFillColor2: dn + '55',
+    lineWidth: 2, priceLineVisible: false, priceFormat,
   });
+  series.createPriceLine({
+    price: start, color: getComputedStyle(document.documentElement).getPropertyValue('--mu').trim(),
+    lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: false,
+  });
+  return series;
 }
 
-// ── Полная перезаливка данных во все серии (редкая операция) ─────────────────
+// ── Полная перезаливка серий: сменились данные, актив, период или режим ──────
 function rebuildAllSeriesData(fit = true) {
-  if (chartMode === 'compare') {
-    compareBaselines = {};
-    chartCoins.forEach(c => {
-      const s = seriesMap[c];
-      if (!s) return;
-      const hist = getHistory(c);
-      const baseline = hist.length ? hist[0].price : 0;
-      if (!(baseline > 0)) { s.setData([]); return; }
-      compareBaselines[c] = baseline;
-      const points = hist.map(d => ({ time: toLwcTime(d.ts), value: (d.price / baseline) * 100 }));
-      s.setData(dedupAscending(points));
-    });
-    if (chart && fit) chart.timeScale().fitContent();
-    redrawOverlay();
-    if (refreshLegendBox) refreshLegendBox();
-    return;
-  }
+  const visible = fit ? null : chart.timeScale().getVisibleRange();
+  Object.values(seriesMap).forEach(s => { try { chart.removeSeries(s); } catch (_) { /* серия прошлого графика */ } });
+  if (smaSeries) { chart.removeSeries(smaSeries); smaSeries = null; }
+  seriesMap = {};
 
-  chartCoins.forEach(c => {
-    const s = seriesMap[c];
-    if (!s) return;
-    const hist = getHistory(c);
-    if (chartMode === 'candles') {
-      s.setData(aggregateCandles(hist, CANDLE_INTERVAL_MS));
-    } else {
-      s.setData(dedupAscending(hist.map(d => ({ time: toLwcTime(d.ts), value: d.price }))));
-    }
+  shownCoins().forEach(c => {
+    const bars = viewBars(c);
+    if (!bars.length) return;
+    seriesMap[c] = createSeriesForCoin(c);
+    seriesMap[c].setData(bars.map(b => seriesPoint(c, b)));
   });
-  if (chart && fit) chart.timeScale().fitContent();
-  updateSmaData();
+  if (chartMode === 'candles' && viewBars(selectedCoin).length) {
+    smaSeries = chart.addSeries(LightweightCharts.LineSeries, {
+      color: 'rgba(130,170,255,.9)', lineWidth: 1,
+      priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+    });
+    smaSeries.setData(computeSMA(viewBars(selectedCoin), SMA_PERIOD));
+  }
+  if (visible) chart.timeScale().setVisibleRange(visible); else chart.timeScale().fitContent();
+  updateInfoLabel();
   redrawOverlay();
   if (refreshLegendBox) refreshLegendBox();
 }
 
-// ── Точечное обновление всех серий на каждый тик (дёшево, без setData) ───────
+// ── Точечное обновление на каждый тик ────────────────────────────────────────
 function updateLiveSeries() {
-  chartCoins.forEach(c => {
-    const s = seriesMap[c];
-    if (!s) return;
-    const hist = getHistory(c);
-    if (!hist.length) return;
-    const last = hist[hist.length - 1];
-
-    if (chartMode === 'compare') {
-      const baseline = compareBaselines[c];
-      if (!(baseline > 0)) return; // серии ещё не хватило точки для нормализации
-      s.update({ time: toLwcTime(last.ts), value: (last.price / baseline) * 100 });
-      return;
-    }
-
-    if (chartMode === 'candles') {
-      s.update(latestCandles(hist, CANDLE_INTERVAL_MS, 1)[0]);
-    } else {
-      s.update({ time: toLwcTime(last.ts), value: last.price });
-    }
+  if (!chart) return;
+  Object.entries(seriesMap).forEach(([c, s]) => {
+    const last = viewBars(c).at(-1);
+    if (last) s.update(seriesPoint(c, last));
   });
   if (smaSeries) {
-    const pt = latestSmaPoint(selectedCoin);
-    if (pt) smaSeries.update(pt);
+    const point = computeSMA(viewBars(selectedCoin).slice(-SMA_PERIOD), SMA_PERIOD)[0];
+    if (point) smaSeries.update(point);
   }
-  updateInfoLabel();
   redrawOverlay();
   if (refreshLegendBox) refreshLegendBox();
 }
 
-function updateInfoLabel() {
-  const info = document.getElementById('cinfo');
-  if (!info) return;
-
-  if (chartMode === 'compare') {
-    const parts = [...compareCoins].map(c => {
-      const baseline = compareBaselines[c];
-      const hist = getHistory(c);
-      if (!(baseline > 0) || !hist.length) return null;
-      const pct = (hist[hist.length - 1].price / baseline - 1) * 100;
-      return `${c} ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
-    }).filter(Boolean);
-    info.textContent = parts.length
-      ? parts.join(' · ') + ' · от начала загруженной истории'
-      : 'Выбери монеты для сравнения (клик по тикеру выше)';
-    return;
-  }
-
-  const hist = getHistory(selectedCoin);
-  const last = hist.length ? hist[hist.length - 1] : null;
-  info.textContent = last != null
-    ? `${selectedCoin} · USC ${Number(last.price).toLocaleString(LOCALE,{minimumFractionDigits:2,maximumFractionDigits:2})} · ${hist.length} тиков`
-    : `${selectedCoin} · ожидание данных…`;
+function updateInfoLabel(failed = false) {
+  document.getElementById('cinfo').textContent = failed ? 'Не удалось загрузить график'
+    : chartMode === 'compare' ? 'Изменение цены от начала выбранного периода' : '';
 }
 
-// ── Тултип поверх canvas ───────────────────────────────────────────────────────
-// ── Легенда в углу графика (не следует за курсором) ──────────────────────────
-// Раньше цена/OHLC показывались плавающей подсказкой прямо у курсора — как
-// в TradingView/CMC, переносим это в закреплённую плашку в углу (обновляется
-// при наведении, а без наведения показывает последние данные) и отдаём
-// цену под курсором штатной плашке на ценовой оси (crosshair.horzLine).
-function setupTooltip(container, dark, gc) {
+// ── Плашка в углу графика: последние данные или то, на что наведён курсор ────
+function setupTooltip(container, gc) {
   if (!tooltipEl || !container.contains(tooltipEl)) {
     tooltipEl = document.createElement('div');
-    tooltipEl.id = 'lwcTooltip';
-    tooltipEl.className = 'chart-compare-box';
+    tooltipEl.className = 'chart-legend-box';
     container.appendChild(tooltipEl);
   }
-  tooltipEl.style.background = 'var(--sf3)';
-  tooltipEl.style.color      = 'var(--txt)';
-  tooltipEl.style.border     = `1px solid ${gc}`;
-  tooltipEl.style.boxShadow  = '0 4px 12px rgba(0,0,0,.15)';
-
-  const fmtPrice = v => Number(v).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  tooltipEl.style.borderColor = gc;
 
   function renderLegend(param) {
     const hovering = !!(param && param.point && param.time);
-
-    if (chartMode === 'compare') {
-      const rows = [];
-      compareCoins.forEach(c => {
-        const s = seriesMap[c];
-        const data = hovering && s ? param.seriesData.get(s) : null;
-        const pct = data && data.value != null
-          ? data.value - 100
-          : (compareBaselines[c] > 0 && getHistory(c).length
-              ? (getHistory(c)[getHistory(c).length - 1].price / compareBaselines[c] - 1) * 100
-              : null);
-        if (pct == null) return;
-        rows.push(`<span style="color:${coinColor(c)}">${c} ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</span>`);
-      });
-      if (!rows.length) { tooltipEl.style.display = 'none'; return; }
-      const timeStr = hovering ? formatTickTime(param.time * 1000) : '';
-      tooltipEl.innerHTML = rows.join('<br>') + (timeStr ? `<div style="opacity:.65;font-weight:400;margin-top:3px">${timeStr}</div>` : '');
-      tooltipEl.style.display = 'block';
-      return;
-    }
-
-    const activeSeries = seriesMap[selectedCoin];
-    const hist = getHistory(selectedCoin);
-    const hoverData = hovering && activeSeries ? param.seriesData.get(activeSeries) : null;
-
-    if (!hoverData && !hist.length) { tooltipEl.style.display = 'none'; return; }
-
-    const timeStr = hovering ? formatTickTime(param.time * 1000) : '';
-    let text;
-    if (chartMode === 'candles') {
-      const bucket = hoverData || latestCandles(hist, CANDLE_INTERVAL_MS, 1)[0];
-      if (!bucket) { tooltipEl.style.display = 'none'; return; }
-      text = `<strong>${selectedCoin}</strong><br>O ${fmtPrice(bucket.open)} H ${fmtPrice(bucket.high)} L ${fmtPrice(bucket.low)} C ${fmtPrice(bucket.close)}`
-        + (timeStr ? `<div style="opacity:.65;font-weight:400;margin-top:3px">${timeStr}</div>` : '');
-    } else {
-      const price = hoverData ? (hoverData.value !== undefined ? hoverData.value : hoverData.close) : (hist.length ? hist[hist.length - 1].price : null);
-      if (price == null) { tooltipEl.style.display = 'none'; return; }
-      text = `<strong>${selectedCoin}</strong> · USC ${fmtPrice(price)}`
-        + (timeStr ? `<div style="opacity:.65;font-weight:400;margin-top:3px">${timeStr}</div>` : '');
-    }
-    tooltipEl.innerHTML = text;
-    tooltipEl.style.display = 'block';
+    const dataOf = c => (hovering && seriesMap[c] && param.seriesData.get(seriesMap[c])) || null;
+    const time   = hovering ? `<div class="legend-time">${formatTickTime(param.time * 1000)}</div>` : '';
+    const lines  = shownCoins().filter(c => viewBars(c).length && (seriesMap[c])).map(c => {
+      const d = dataOf(c) || seriesPoint(c, viewBars(c).at(-1));
+      if (chartMode === 'compare') {
+        const pct = d.value - 100;
+        return `<div style="color:${coinColor(c)}">${c} ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%</div>`;
+      }
+      if (chartMode === 'candles') {
+        const sma = smaSeries && (hovering ? param.seriesData.get(smaSeries)?.value : computeSMA(viewBars(c).slice(-SMA_PERIOD), SMA_PERIOD)[0]?.value);
+        return `<div>O ${chartPrice(d.open, c)} H ${chartPrice(d.high, c)} L ${chartPrice(d.low, c)} C ${chartPrice(d.close, c)}</div>`
+          + (sma ? `<div class="legend-sma">SMA ${SMA_PERIOD}: ${chartPrice(sma, c)}</div>` : '');
+      }
+      return hovering ? `<div>USC ${chartPrice(d.value, c)}</div>` : ''; // текущая цена и так на виду
+    }).join('');
+    tooltipEl.innerHTML = lines && lines + time;
+    tooltipEl.classList.toggle('hidden', !lines);
   }
 
   chart.subscribeCrosshairMove(renderLegend);
-  refreshLegendBox = () => renderLegend(null); // для вызова из updateLiveSeries() на каждый тик
-  renderLegend(null); // сразу показать последние данные, не дожидаясь наведения
+  refreshLegendBox = () => renderLegend(null);
 }
 
 // ── ИНСТРУМЕНТЫ РИСОВАНИЯ ────────────────────────────────────────────────────
@@ -768,13 +463,15 @@ function renderDrawToolbar() {
   const wrap = document.getElementById('drawToolbar');
   if (!wrap) return;
   if (!drawingModeAvailable()) { wrap.innerHTML = ''; return; }
-  const btn = (tool, label, title) =>
-    `<button type="button" class="draw-tool-btn${drawTool === tool ? ' on' : ''}" title="${title}" onclick="armTool('${tool}')">${label}</button>`;
+  const icon = path => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  const btn = (on, action, title, path) =>
+    `<button type="button" class="draw-tool-btn${on ? ' on' : ''}" title="${title}" aria-label="${title}" onclick="${action}">${icon(path)}</button>`;
+  const tool = (name, title, path) => btn(drawTool === name, `armTool('${name}')`, title, path);
   wrap.innerHTML = [
-    btn('trend', '／', 'Линия тренда: клик — первая точка, клик — вторая'),
-    btn('hline', '─', 'Горизонтальный уровень: один клик'),
-    btn('erase', '🩹', 'Ластик: клик по линии — удалить её'),
-    `<button type="button" class="draw-tool-btn" title="Стереть все линии для ${selectedCoin}" onclick="clearCurrentDrawings()">🗑️</button>`,
+    tool('trend', 'Линия тренда: клик — первая точка, клик — вторая', '<path d="M6 18 18 6"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/>'),
+    tool('hline', 'Горизонтальный уровень: один клик', '<path d="M3 12h18"/>'),
+    tool('erase', 'Ластик: клик по линии — удалить её', '<path d="m7 20-4-4a2 2 0 0 1 0-3l9-9a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-8 8M20 20H7M8 8l8 8"/>'),
+    btn(false, 'clearCurrentDrawings()', `Стереть все линии для ${selectedCoin}`, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
   ].join('');
 }
 
@@ -836,6 +533,18 @@ function pointToCoords(ts, price) {
   const y = s.priceToCoordinate(price);
   if (x == null || y == null) return null;
   return { x, y };
+}
+
+// Концы линии тренда на экране. Часть линии левее загруженного периода
+// отрезаем, сохраняя наклон; линию, которая целиком левее, не показываем.
+function trendCoords({ p1, p2 }) {
+  const start = barsOf(selectedCoin)[0]?.t;
+  if (start == null) return null;
+  let [a, b] = p1.ts <= p2.ts ? [p1, p2] : [p2, p1];
+  if (b.ts < start) return null;
+  if (a.ts < start) a = { ts: start, price: a.price + (b.price - a.price) * (start - a.ts) / (b.ts - a.ts) };
+  const c1 = pointToCoords(a.ts, a.price), c2 = pointToCoords(b.ts, b.price);
+  return c1 && c2 ? [c1, c2] : null;
 }
 
 // Только цена -> y. В отличие от pointToCoords не зависит от того, видно ли
@@ -926,9 +635,8 @@ function hitTestDrawing(x, y) {
       const ly = priceToY(d.price);
       if (ly != null && Math.abs(y - ly) <= DRAW_HIT_PX) return i;
     } else if (d.type === 'trend') {
-      const c1 = pointToCoords(d.p1.ts, d.p1.price);
-      const c2 = pointToCoords(d.p2.ts, d.p2.price);
-      if (c1 && c2 && distToSegment(x, y, c1.x, c1.y, c2.x, c2.y) <= DRAW_HIT_PX) return i;
+      const [c1, c2] = trendCoords(d) || [];
+      if (c1 && distToSegment(x, y, c1.x, c1.y, c2.x, c2.y) <= DRAW_HIT_PX) return i;
     }
   }
   return -1;
@@ -962,9 +670,8 @@ function redrawOverlay() {
       overlayCtx.lineTo(w, ly);
       overlayCtx.stroke();
     } else if (d.type === 'trend') {
-      const c1 = pointToCoords(d.p1.ts, d.p1.price);
-      const c2 = pointToCoords(d.p2.ts, d.p2.price);
-      if (!c1 || !c2) return;
+      const [c1, c2] = trendCoords(d) || [];
+      if (!c1) return;
       overlayCtx.beginPath();
       overlayCtx.moveTo(c1.x, c1.y);
       overlayCtx.lineTo(c2.x, c2.y);

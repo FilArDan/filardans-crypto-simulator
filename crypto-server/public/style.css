@@ -256,7 +256,7 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 .asset-list-table td{padding:0 10px;height:60px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .asset-list-table .up,.asset-list-table .dn{font-weight:600;}
 .asset-list-table :is(th,td):is(.c-price,.c-h1,.c-h24,.c-cap,.c-vol,.c-hold,.c-spark,.c-buy){text-align:right;}
-.asset-list-table td.table-empty{text-align:center;color:var(--mu);}
+td.table-empty,.asset-list-table td.table-empty{text-align:center;color:var(--mu);padding:16px;}
 col.c-star{width:44px;}col.c-price{width:150px;}col.c-h1,col.c-h24{width:105px;}
 col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spark{width:150px;}col.c-buy{width:110px;}
 .asset-row{cursor:pointer;transition:background .15s;}
@@ -301,31 +301,75 @@ col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spar
 .qb-close{width:32px;height:32px;border:none;border-radius:8px;background:var(--sf2);}
 
 /* ===== СТРАНИЦА АКТИВА ===== */
-.asset-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;}
-.asset-title{font-size:clamp(22px,3vw,30px);font-weight:800;letter-spacing:-.5px;}
-.asset-title-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
-.asset-name-inline{font-size:clamp(13px,1.6vw,16px);font-weight:600;color:var(--txt);opacity:.45;}
-.asset-icon-lg{width:clamp(24px,3vw,32px);height:clamp(24px,3vw,32px);border-radius:50%;object-fit:cover;flex-shrink:0;background:var(--sf2);align-self:center;}
-.asset-stats-row{display:flex;gap:22px;flex-wrap:wrap;}
-.a-stat{display:flex;flex-direction:column;gap:2px;}
-.a-stat-lbl{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);}
-.a-stat-val{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;}
-.asset-header-right{text-align:right;}
-.asset-price-big{font-size:clamp(20px,2.6vw,26px);font-weight:800;font-variant-numeric:tabular-nums;}
-.asset-change-big{font-size:14px;font-weight:700;}
-.asset-change-big.up{color:var(--ok);}
-.asset-change-big.dn{color:var(--dan);}
+/* Три колонки: показатели | график и ордера | сделка и стакан */
+.asset-page:not(.hidden){display:grid;gap:14px 16px;align-items:start;margin-top:14px;
+  grid-template-columns:290px minmax(0,1fr) 320px;grid-template-rows:auto 1fr;
+  grid-template-areas:"info chart side" "info lower side";}
+.asset-info{grid-area:info;display:flex;flex-direction:column;gap:14px;}
+.asset-chart{grid-area:chart;}
+.asset-side{grid-area:side;display:flex;flex-direction:column;gap:14px;}
+.asset-lower{grid-area:lower;}
+.back-link{padding:0;border:none;background:none;color:var(--mu);font-size:13px;font-weight:500;}
+.back-link:hover{color:var(--pri);}
+.asset-title-row{display:flex;align-items:center;gap:8px;margin-top:12px;}
+.asset-title{font-size:20px;font-weight:700;letter-spacing:-.3px;line-height:1.2;overflow-wrap:anywhere;}
+.asset-title-row .star{margin-left:auto;}
+.asset-price-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;margin-top:6px;}
+.asset-price-big{font-size:30px;font-weight:800;letter-spacing:-.8px;font-variant-numeric:tabular-nums;}
+.asset-change-big{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;}
+.asset-unit{font-size:12px;}
+.day-range{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums;}
+.day-range-bar{position:relative;flex:1;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--dan),var(--warn),var(--ok));}
+.day-range-bar span{position:absolute;top:-3px;width:11px;height:11px;margin-left:-5px;border-radius:50%;background:var(--txt);border:2px solid var(--bg);}
+.asset-facts{background:var(--sf);border:1px solid var(--bd);border-radius:var(--r);padding:4px 14px;}
+.asset-facts div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--bd);font-size:13px;}
+.asset-facts div:last-child{border-bottom:none;}
+.asset-facts dt{color:var(--mu);}
+.asset-facts dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;}
+#assetCompanyLink{margin-top:10px;width:100%;text-align:center;text-decoration:none;}
+@media(max-width:1240px){
+  .asset-page:not(.hidden){grid-template-columns:minmax(0,1fr) 310px;grid-template-rows:auto auto 1fr;
+    grid-template-areas:"info info" "chart side" "lower side";}
+  .asset-info{display:grid;grid-template-columns:280px minmax(0,1fr);gap:20px;align-items:center;}
+  .asset-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));column-gap:24px;}
+  .asset-facts div:nth-last-child(-n+2){border-bottom:none;}
+}
+/* Телефон: цена, график, сделка, стакан, ордера, показатели */
+@media(max-width:860px){
+  .asset-page:not(.hidden){display:flex;flex-direction:column;align-items:stretch;}
+  .asset-info{display:contents;}
+  .asset-head{order:-1;}
+  .asset-facts-box{order:1;}
+  .asset-facts{display:block;}
+}
+
+/* Переключатели: сегменты над графиком, подчёркнутые вкладки, покупка/продажа */
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:var(--sf2);max-width:100%;overflow-x:auto;scrollbar-width:none;}
+.seg-btn{padding:6px 12px;border:none;border-radius:8px;background:none;color:var(--mu);font-size:13px;font-weight:600;white-space:nowrap;transition:color .15s;}
+.seg-btn:hover{color:var(--txt);}
+.seg-btn.on{background:var(--sf);color:var(--txt);box-shadow:0 1px 3px rgba(0,0,0,.16);}
+[data-theme="dark"] .seg-btn.on{background:var(--sf3);}
+.text-tabs{display:flex;gap:20px;border-bottom:1px solid var(--bd);}
+.text-tabs button{padding:6px 0 9px;margin-bottom:-1px;border:none;border-bottom:2px solid transparent;background:none;color:var(--mu);font-size:13px;font-weight:600;}
+.text-tabs button:hover{color:var(--txt);}
+.text-tabs button.on{color:var(--txt);border-bottom-color:var(--pri);}
+.asset-lower .text-tabs{margin-bottom:10px;}
+.asset-lower .text-tabs button{font-size:14px;}
+.side-switch{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border-radius:10px;background:var(--sf2);}
+.side-switch button{padding:9px;border:none;border-radius:8px;background:none;color:var(--mu);font-size:14px;font-weight:700;transition:background .15s,color .15s;}
+.side-switch .side-buy.on{background:var(--ok);color:var(--on-ok);}
+.side-switch .side-sell.on{background:var(--dan);color:#fff;}
 
 /* ===== CHART ===== */
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
 .ctab{border:1px solid var(--bd);background:var(--sf2);border-radius:999px;padding:6px 12px;min-height:30px;font-size:12px;font-weight:600;transition:background .15s,color .15s;}
 .ctab.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
 .ctab:hover:not(.on){background:var(--sf3);}
-.chart-ranges{display:flex;gap:5px;}
-.chart-range-btn{padding:3px 10px;min-height:24px;border:1px solid var(--bd);background:var(--sf2);border-radius:999px;font-size:11px;font-weight:600;color:var(--mu);transition:background .15s,color .15s;}
-.chart-range-btn:hover{background:var(--sf3);color:var(--txt);}
-.chart-range-btn.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
-.cw{position:relative;height:380px;}
+.chart-bar{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
+.asset-page .err-msg:empty{display:none;}
+.chart-info{font-size:12px;margin-top:6px;}
+.chart-info:empty{display:none;}
+.cw,#priceChart{position:relative;width:100%;height:clamp(320px,52vh,520px);}
 .draw-toolbar{
   position:absolute;top:10px;left:10px;z-index:10;
   display:flex;flex-direction:column;gap:5px;
@@ -339,11 +383,14 @@ col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spar
 .draw-tool-btn:hover:not(.on){background:var(--sf3);}
 .draw-tool-btn.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
 .draw-overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:5;}
-.chart-sma-label{
-  position:absolute;top:48px;left:54px;z-index:10;pointer-events:none;
-  font-size:11px;font-weight:600;color:rgba(130,170,255,.9);
+.chart-legend-box{position:absolute;top:10px;left:54px;z-index:15;padding:6px 9px;border:1px solid;border-radius:8px;background:var(--sf2);color:var(--txt);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;pointer-events:none;}
+.legend-time{color:var(--mu);font-weight:400;}
+.legend-sma{color:rgba(130,170,255,.95);}
+
+@media(max-width:860px){
+  .draw-toolbar{flex-direction:row;}
+  .chart-legend-box{top:50px;left:10px;}
 }
-.chart-compare-box{position:absolute;top:10px;left:54px;z-index:15;padding:8px 10px;border-radius:8px;font-size:12px;font-weight:700;pointer-events:none;display:none;}
 
 /* ===== LAYOUT ===== */
 .section-gap{margin-top:14px;}
@@ -357,28 +404,35 @@ col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spar
 .fld{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;}
 .compact-form{display:flex;flex-direction:column;gap:8px;}
 .trade-form{display:flex;flex-direction:column;gap:8px;}
-.trade-selects{display:flex;gap:6px;}
-.trade-selects select{flex:1;}
 .trade-hint{font-size:12px;color:var(--mu);min-height:16px;}
 /* Большая кнопка подтверждения */
 .trade-btn-main{padding:11px 16px;font-size:14px;font-weight:800;border-radius:10px;width:100%;}
-/* Малые кнопки быстрых действий */
-.trade-quick{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
-.trade-btn-quick{padding:7px 8px;font-size:12px;font-weight:600;width:100%!important;}
 /* Пресеты суммы ($100/$1000/$10000/Max) */
 .trade-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:6px;}
 .trade-preset-btn{padding:6px 4px;font-size:11px;font-weight:700;border-radius:7px;border:1px solid var(--bd);background:var(--sf2);color:var(--mu);transition:background .15s,color .15s;}
 .trade-preset-btn:hover{background:var(--sf3);color:var(--txt);}
-/* Переключатель режима */
-.trade-mode-tabs{display:flex;gap:5px;background:var(--sf2);border:1px solid var(--bd);border-radius:9px;padding:3px;}
-.trade-mode-btn{flex:1;padding:6px 8px;border-radius:7px;border:none;font-size:12px;font-weight:600;color:var(--mu);background:transparent;transition:background .15s,color .15s;}
-.trade-mode-btn.active{background:var(--sf);color:var(--txt);box-shadow:0 1px 3px rgba(0,0,0,.10);}
-.trade-mode-btn:hover:not(.active){color:var(--txt);}
+/* Поле с подписью слева и единицей справа */
+.input-box{display:flex;flex-direction:row;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--bd);border-radius:10px;background:var(--sf2);font-size:13px;color:var(--mu);}
+.input-box:focus-within{border-color:var(--pri);}
+.input-box input{flex:1;min-width:0;padding:11px 0;border:none;background:none;box-shadow:none;outline:none;text-align:right;font-weight:600;color:var(--txt);appearance:textfield;}
+.input-box input::-webkit-inner-spin-button,.input-box input::-webkit-outer-spin-button{appearance:none;}
+.input-unit{padding:0;border:none;background:none;color:var(--txt);font-size:13px;font-weight:600;white-space:nowrap;}
+button.input-unit{color:var(--pri);}
+.trade-row,.trade-summary div{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums;}
+.trade-row b,.trade-summary b{color:var(--txt);font-weight:600;text-align:right;}
+.trade-summary{display:flex;flex-direction:column;gap:5px;}
+.trade-summary .note{color:var(--mu);font-size:12px;}
+.trade-done{font-size:12px;color:var(--ok);}
+.trade-done:empty,.trade-summary:empty{display:none;}
+.trade-btn-main.buy{background:var(--ok);color:var(--on-ok);}
+.trade-btn-main.buy:hover{background:var(--okh);}
+.trade-btn-main.sell{background:var(--dan);color:#fff;}
+.trade-btn-main.sell:hover{background:var(--danh);}
+.trade-preset-btn.on{border-color:var(--pri);color:var(--pri);}
 /* Кредит */
 .loan-row{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:5px;}
 
 /* ===== ЛИМИТНЫЕ ОРДЕРА ===== */
-.order-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
 .orders-locked{font-size:12px;color:var(--mu);margin:10px 0 2px;min-height:16px;}
 .orders-table{margin-top:4px;}
 .orders-table td{vertical-align:middle;}
@@ -402,7 +456,7 @@ col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spar
 .ob-row span{position:relative;}
 .ob-row.bid .ob-price{color:var(--ok);font-weight:700;}
 .ob-row.ask .ob-price{color:var(--dan);font-weight:700;}
-.ob-mid{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0;padding:6px 6px;background:var(--sf2);border-radius:8px;font-size:12px;font-variant-numeric:tabular-nums;}
+.ob-mid{display:flex;flex-wrap:wrap;white-space:nowrap;justify-content:space-between;align-items:center;gap:8px;margin:6px 0;padding:6px 6px;background:var(--sf2);border-radius:8px;font-size:12px;font-variant-numeric:tabular-nums;}
 .ob-mid .ob-last{font-weight:800;font-size:14px;}
 .ob-empty{font-size:12px;color:var(--mu);padding:3px 6px;}
 .ob-note{font-size:11px;color:var(--mu);margin-top:8px;}
@@ -464,28 +518,7 @@ tr:last-child td{border-bottom:none;}
 @media(max-width:480px){
   .amm-mini-form .row{flex-wrap:wrap;}
   .amm-mini-form .row > *{flex:1 1 120px;}
-  .order-grid{grid-template-columns:1fr;}
   .simple-trade-cell{flex-wrap:wrap;}
-}
-
-#priceChart {
-  width: 100%;
-  height: 380px;
-}
-
-.chart-mode-toggle { display: flex; gap: 8px; }
-.chart-mode-btn {
-  padding: 6px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--bd, rgba(0,0,0,.1));
-  background: transparent;
-  cursor: pointer;
-  font-size: 13px;
-}
-.chart-mode-btn.on {
-  background: var(--pri);
-  color: var(--on-pri);
-  border-color: var(--pri);
 }
 
 /* ===== AMM (альтернативный рынок) ===== */

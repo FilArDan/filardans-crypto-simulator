@@ -210,6 +210,7 @@
         <div class="card">
           <h2>Мои ордера <span id="ordersCount" class="lbl-inline"></span></h2>
           <div id="ordersLocked" class="orders-locked"></div>
+          <div id="ordersError" class="err-msg"></div>
           <table class="orders-table responsive-table">
             <thead><tr><th>Актив</th><th>Тип</th><th>Цена</th><th>Исполнено</th><th></th></tr></thead>
             <tbody id="ordersBody"></tbody>
@@ -454,128 +455,111 @@
   </div><!-- /ammView -->
 
   <!-- ASSET VIEW -->
-  <div id="assetView" class="hidden section-gap">
+  <div id="assetView" class="hidden asset-page">
 
-    <button type="button" id="assetBackBtn" class="btn btn-secondary btn-sm" style="width:auto">← Назад к рынку</button>
-
-    <div class="asset-header section-gap">
-      <div>
+    <!-- Слева: цена и показатели -->
+    <div class="asset-info">
+      <section class="asset-head">
+        <button type="button" id="assetBackBtn" class="back-link">← Назад к рынку</button>
         <div class="asset-title-row">
-          <img id="assetIcon" class="asset-icon-lg hidden">
-          <div id="assetTitle" class="asset-title"></div>
-          <span id="assetSubtitle" class="asset-name-inline"></span>
+          <span id="assetIcon"></span>
+          <h1 id="assetName" class="asset-title"></h1>
+          <span id="assetTicker" class="muted"></span>
+          <button type="button" id="assetStar" class="star"></button>
         </div>
-      </div>
-      <div class="asset-stats-row" id="assetStatsRow">
-        <div class="a-stat"><span class="a-stat-lbl">24ч макс.</span><span class="a-stat-val" id="assetHigh24">—</span></div>
-        <div class="a-stat"><span class="a-stat-lbl">24ч мин.</span><span class="a-stat-val" id="assetLow24">—</span></div>
-        <div class="a-stat"><span class="a-stat-lbl">24ч объём</span><span class="a-stat-val" id="assetVolume">—</span></div>
-      </div>
-      <div class="asset-header-right">
-        <div id="assetPriceBig" class="asset-price-big"></div>
-        <div id="assetUnit" class="muted" style="font-size:12px"></div>
-        <div id="assetChangeBig" class="asset-change-big"></div>
-      </div>
+        <div class="asset-price-row">
+          <span id="assetPriceBig" class="asset-price-big"></span>
+          <span id="assetChangeBig" class="asset-change-big"></span>
+        </div>
+        <div id="assetUnit" class="muted asset-unit"></div>
+        <div class="day-range" title="Минимум и максимум за 24 ч">
+          <span id="assetLow24">—</span>
+          <span class="day-range-bar"><span id="assetRangeDot"></span></span>
+          <span id="assetHigh24">—</span>
+        </div>
+      </section>
+      <section class="asset-facts-box">
+        <dl id="assetFacts" class="asset-facts"></dl>
+        <a id="assetCompanyLink" class="btn btn-secondary btn-sm hidden" href="#/companies">Касса и контракты компании</a>
+      </section>
     </div>
 
-    <!-- Chart -->
-    <div class="card section-gap">
-      <h2>📈 Динамика</h2>
-      <div id="chartLegend" class="tabs" style="display:none"></div>
+    <!-- В центре: график -->
+    <section class="card asset-chart">
+      <div class="chart-bar">
+        <div id="chartModeToggle" class="seg"></div>
+        <div id="chartRanges" class="seg"></div>
+      </div>
+      <div id="chartLegend" class="tabs hidden"></div>
       <div class="cw">
         <div id="drawToolbar" class="draw-toolbar"></div>
-        <div id="smaLabel" class="chart-sma-label hidden">SMA 20</div>
         <div id="priceChart"></div>
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-        <div id="chartModeToggle" class="chart-mode-toggle"></div>
-        <button type="button" id="loadFullHistoryBtn" class="btn btn-secondary btn-sm" style="width:auto" onclick="loadFullHistory()">📜 Показать всю историю</button>
-      </div>
-      <div id="cinfo" style="font-size:12px;color:var(--mu);margin-top:4px;min-height:16px"></div>
+      <div id="cinfo" class="muted chart-info"></div>
+    </section>
+
+    <!-- Справа: сделка и стакан -->
+    <div class="asset-side">
+      <section class="card">
+        <form id="tradeForm" class="trade-form" novalidate>
+          <div class="side-switch" id="tradeSides">
+            <button type="button" class="side-buy on" data-side="buy">Купить</button>
+            <button type="button" class="side-sell" data-side="sell">Продать</button>
+          </div>
+          <div class="text-tabs" id="tradeKinds">
+            <button type="button" class="on" data-kind="market">По рынку</button>
+            <button type="button" data-kind="limit">Лимитный ордер</button>
+          </div>
+          <div class="trade-row"><span>Доступно</span><b id="tradeAvail">—</b></div>
+          <label class="input-box hidden" id="tradePriceField">
+            <span>Цена</span><input id="tradePrice" type="number" step="any" min="0" placeholder="0.00"><span class="input-unit">USC</span>
+          </label>
+          <label class="input-box">
+            <span id="tradeAmountLbl">Сумма</span><input id="tradeAmount" type="number" step="any" min="0" placeholder="0">
+            <button type="button" id="tradeUnit" class="input-unit" title="Вводить сумму или количество"></button>
+          </label>
+          <div class="trade-presets" id="tradePresets">
+            <button type="button" class="trade-preset-btn" data-pct="25">25%</button>
+            <button type="button" class="trade-preset-btn" data-pct="50">50%</button>
+            <button type="button" class="trade-preset-btn" data-pct="75">75%</button>
+            <button type="button" class="trade-preset-btn" data-pct="100">100%</button>
+          </div>
+          <div id="tradeSummary" class="trade-summary"></div>
+          <div id="tradeError" class="err-msg" role="alert"></div>
+          <button type="submit" id="tradeSubmit" class="btn trade-btn-main"></button>
+          <div id="tradeDone" class="trade-done" role="status"></div>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Биржевой стакан</h2>
+        <div class="ob-head"><span>Цена</span><span>Объём</span></div>
+        <div id="obAsks" class="ob-side"></div>
+        <div id="obMid" class="ob-mid"></div>
+        <div id="obBids" class="ob-side"></div>
+        <div class="ob-note">Клик по уровню — подставить цену в форму ордера</div>
+      </section>
     </div>
 
-    <div class="g2 section-gap">
-
-      <!-- Col 1: Trade + Limit order -->
-      <div class="col-stack">
-
-        <!-- Market trade -->
-        <div class="card">
-          <h2>↔️ Рыночная сделка</h2>
-          <div id="exchangeReserveInfo" class="muted" style="font-size:12px;margin:-4px 0 10px"></div>
-          <form id="tradeForm" class="trade-form">
-            <select id="tradeType">
-              <option value="sell">🔴 Продать</option>
-              <option value="buy">🟢 Купить</option>
-            </select>
-            <div class="trade-mode-tabs">
-              <button type="button" class="trade-mode-btn active" data-mode="qty">По объёму</button>
-              <button type="button" class="trade-mode-btn" data-mode="usd">По сумме</button>
-            </div>
-            <div id="fieldQty" class="fld">
-              <input id="tradeAmount" type="number" step="any" min="0" placeholder="Объём актива">
-            </div>
-            <div id="fieldUsd" class="fld hidden">
-              <input id="tradeUsd" type="number" step="any" min="0" placeholder="Сумма в USC">
-              <div class="trade-presets">
-                <button type="button" class="trade-preset-btn" data-preset="100">100</button>
-                <button type="button" class="trade-preset-btn" data-preset="1000">1 000</button>
-                <button type="button" class="trade-preset-btn" data-preset="10000">10 000</button>
-                <button type="button" class="trade-preset-btn" data-preset="max">Max</button>
-              </div>
-            </div>
-            <div id="tradeHint" class="trade-hint"></div>
-            <button type="submit" class="btn btn-primary trade-btn-main">Провести сделку</button>
-            <div class="trade-quick">
-              <button type="button" id="buyAllBtn" class="btn btn-secondary trade-btn-quick">Купить на все деньги</button>
-              <button type="button" id="sellAllBtn" class="btn btn-secondary trade-btn-quick">Продать всё</button>
-            </div>
-            <div id="tradeError" class="err-msg"></div>
-          </form>
-        </div>
-
-        <!-- Limit order -->
-        <div class="card">
-          <h2>🎯 Лимитный ордер</h2>
-          <form id="orderForm" class="compact-form">
-            <select id="orderSide">
-              <option value="buy">🟢 Купить по цене</option>
-              <option value="sell">🔴 Продать по цене</option>
-            </select>
-            <div class="order-grid">
-              <div class="fld"><label class="lbl">Цена (USC)</label><input id="orderPrice" type="number" step="any" min="0" placeholder="0.00"></div>
-              <div class="fld"><label class="lbl">Объём</label><input id="orderAmount" type="number" step="any" min="0" placeholder="0.0"></div>
-            </div>
-            <div id="orderHint" class="trade-hint"></div>
-            <button type="submit" class="btn btn-primary btn-sm">Разместить ордер</button>
-            <div id="orderError" class="err-msg"></div>
-          </form>
-        </div>
-
+    <!-- Под графиком: ордера и держатели -->
+    <section class="card asset-lower">
+      <div class="text-tabs" id="assetTabs">
+        <button type="button" class="on" data-pane="assetOrdersPane">Мои ордера <span id="assetOrdersCount"></span></button>
+        <button type="button" data-pane="assetHoldersPane">Топ держателей</button>
       </div>
-
-      <!-- Col 2: Order book -->
-      <div class="col-stack">
-        <div class="card">
-          <h2>📖 Биржевой стакан</h2>
-          <div class="ob-head"><span>Цена</span><span>Объём</span></div>
-          <div id="obAsks" class="ob-side"></div>
-          <div id="obMid" class="ob-mid"></div>
-          <div id="obBids" class="ob-side"></div>
-          <div class="ob-note">Клик по уровню — подставить цену в форму ордера</div>
-        </div>
-
-        <!-- Top holders -->
-        <div class="card">
-          <h2>🏆 Топ держателей</h2>
-          <table>
-            <thead><tr><th>#</th><th>Игрок</th><th>Количество</th></tr></thead>
-            <tbody id="topHoldersBody"></tbody>
-          </table>
-        </div>
+      <div id="assetOrdersPane">
+        <div id="assetOrdersError" class="err-msg"></div>
+        <table class="orders-table responsive-table">
+          <thead><tr><th>Актив</th><th>Тип</th><th>Цена</th><th>Исполнено</th><th></th></tr></thead>
+          <tbody id="assetOrdersBody"></tbody>
+        </table>
       </div>
-
-    </div><!-- /g2 -->
+      <div id="assetHoldersPane" class="hidden">
+        <table>
+          <thead><tr><th>#</th><th>Игрок</th><th>Количество</th></tr></thead>
+          <tbody id="topHoldersBody"></tbody>
+        </table>
+      </div>
+    </section>
 
   </div><!-- /assetView -->
 

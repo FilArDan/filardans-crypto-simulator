@@ -1,7 +1,7 @@
 const { db, EXCHANGE_USERNAME, COIN_META } = require('../db');
 const { priceHistory } = require('./bots');
 const { getVolume } = require('./volume');
-const { changeOver, volume24, HOUR_MS, DAY_MS } = require('./marketHistory');
+const { changeOver, volume24, range24, HOUR_MS, DAY_MS } = require('./marketHistory');
 
 // Сводка для сортировки/отображения в списке активов: изменение цены за
 // последний тик и за последние 10 тиков, Market Cap и Circulating supply
@@ -64,6 +64,7 @@ async function getMarketStats() {
     // считается от неё, как на реальных крипто-трекерах.
     const maxSupply   = d.supply || 0;
     const circulating = Math.max(0, maxSupply - (d.vaultRemaining || 0));
+    const day = range24(d.coin, d.price);
     stats[d.coin] = {
       name:        names[d.coin] || null,
       supply:      maxSupply,
@@ -79,6 +80,8 @@ async function getMarketStats() {
       change1h:    changeOver(d.coin, HOUR_MS, d.price),
       change24h:   changeOver(d.coin, DAY_MS, d.price),
       volume24:    volume24(d.coin),
+      high24:      day.high,
+      low24:       day.low,
       holders:     owners.filter(o => o[d.coin] > 0).length,
       icon:        d.icon || null,
     };

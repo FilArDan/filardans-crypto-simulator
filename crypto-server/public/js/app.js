@@ -2,7 +2,6 @@ const socket = io();
 let myUsername = '';
 let myProfile = { displayName: '', avatarUrl: null, uiMode: 'full' };
 let prices = {};
-let basePrices = {};
 let currentCoins = [];
 let marketStats = {}; // ticker -> { marketCap, change1h, change24h, volume24, holders, icon, … } (game/marketStats.js) — из /api/state и сокета marketStats
 let ammEnabled = false; // AMM (альтернативный рынок) — ГМ может отключить целиком, тогда вкладка скрыта
@@ -676,13 +675,6 @@ function computeMarkets() {
   return markets;
 }
 
-function pctChange(ticker) {
-  const base = basePrices[ticker];
-  const cur  = prices[ticker];
-  if (!base || cur == null) return null;
-  return (cur - base) / base * 100;
-}
-
 function renderMarketNav() {
   const nav = document.getElementById('marketNav');
   if (!nav) return;
@@ -926,7 +918,7 @@ document.getElementById('quickBuyForm').addEventListener('submit', async e => {
     const res = await api('POST', '/api/trade', { coin: quickCoin, amount, action: 'buy' });
     if (res.error) { err.textContent = res.error; return; }
     quickDialog.close();
-    loadState();
+    refreshAfterAction();
   } catch (_) {
     err.textContent = 'Нет связи с сервером';
   } finally {
@@ -1390,45 +1382,52 @@ function renderAssetHeader() {
   const ticker = currentAsset;
   if (!ticker) return;
   updateTitle();
-  const { name, unit } = resources[ticker] || marketStats[ticker] || {};
+  const set   = (id, html) => { const el = document.getElementById(id); if (el.innerHTML !== html) el.innerHTML = html; };
+  const stats = marketStats[ticker] || {};
+  const { name, unit } = resources[ticker] || stats;
   const price = prices[ticker] || 0;
-  const dec = price < 1 ? 4 : 2;
-  const change = pctChange(ticker);
+  const dec   = priceDecimals(price);
+  const fav   = favorites.has(ticker);
+  const goods = n => `${fmtCompact(n)} ${escapeAttr(unit || ticker)}`;
 
-  const titleEl = document.getElementById('assetTitle');
-  const subEl   = document.getElementById('assetSubtitle');
-  const priceEl = document.getElementById('assetPriceBig');
-  const changeEl = document.getElementById('assetChangeBig');
-  const iconEl  = document.getElementById('assetIcon');
+  // Значок пересоздаём только при смене: иначе он мигал бы на каждом тике
+  const iconEl = document.getElementById('assetIcon');
+  const iconKey = `${ticker} ${stats.icon || ''}`;
+  if (iconEl.dataset.key !== iconKey) { iconEl.dataset.key = iconKey; iconEl.innerHTML = iconHtml(ticker); }
 
-  if (titleEl) titleEl.textContent = ticker;
-  if (subEl)   subEl.textContent   = name || '';
+  document.getElementById('assetName').textContent   = name || ticker;
+  document.getElementById('assetTicker').textContent = name ? ticker : '';
   document.getElementById('assetUnit').textContent   = unit ? `за 1 ${unit}` : '';
-  document.getElementById('tradeAmount').placeholder = unit ? `Объём актива, ${unit}` : 'Объём актива';
-  if (iconEl) {
-    const icon = (marketStats[ticker] || {}).icon;
-    if (icon) { iconEl.src = icon; iconEl.classList.remove('hidden'); iconEl.onerror = () => iconEl.classList.add('hidden'); }
-    else      { iconEl.classList.add('hidden'); iconEl.removeAttribute('src'); }
-  }
-  if (priceEl) priceEl.textContent = fmtRef(price, dec);
-  if (changeEl) {
-    changeEl.textContent = change == null ? '' : `${change > 0 ? '▲' : change < 0 ? '▼' : ''} ${fmt(Math.abs(change), 2)}%`;
-    changeEl.className = 'asset-change-big ' + (change > 0 ? 'up' : change < 0 ? 'dn' : '');
-  }
+  const star = document.getElementById('assetStar');
+  star.textContent = fav ? '★' : '☆';
+  star.classList.toggle('on', fav);
+  star.setAttribute('aria-pressed', fav);
+  star.setAttribute('aria-label', fav ? 'Убрать из избранного' : 'В избранное');
 
-  // Статы шапки (24ч макс/мин — из уже загруженной истории графика, chart.js;
-  // объём — из marketStats, та же цифра, что и в списке активов).
-  const highEl = document.getElementById('assetHigh24');
-  const lowEl  = document.getElementById('assetLow24');
-  const volEl  = document.getElementById('assetVolume');
-  const stats24 = (typeof get24hStats === 'function') ? get24hStats(ticker) : null;
-  if (highEl) highEl.textContent = stats24 ? fmtRef(stats24.high, dec) : '—';
-  if (lowEl)  lowEl.textContent  = stats24 ? fmtRef(stats24.low, dec)  : '—';
-  if (volEl) {
-    const vol = (marketStats[ticker] || {}).volume24;
-    volEl.textContent = vol != null ? fmtCompactRef(vol) : '—';
-  }
+  document.getElementById('assetPriceBig').textContent = fmtRef(price, dec);
+  set('assetChangeBig', stats.change24h == null ? '' : `${pctHtml(stats.change24h)} <span class="muted">24 ч</span>`);
+
+  const high = Math.max(stats.high24 ?? price, price), low = Math.min(stats.low24 ?? price, price);
+  document.getElementById('assetHigh24').textContent = fmtRef(high, dec);
+  document.getElementById('assetLow24').textContent  = fmtRef(low, dec);
+  document.getElementById('assetRangeDot').style.left = `${high > low ? (price - low) / (high - low) * 100 : 50}%`;
+
+  const facts = [
+    ['Капитализация', stats.marketCap != null && fmtCompactRef(stats.marketCap)],
+    ['Объём за 24 ч', stats.volume24 != null && fmtCompactRef(stats.volume24)],
+    ['Изменение за 1 ч', stats.change1h != null && pctHtml(stats.change1h)],
+    ['В обращении', stats.circulating != null && goods(stats.circulating)],
+    ['Всего выпущено', stats.supply != null && goods(stats.supply)],
+    ['Запас биржи', stats.exchangeReserve != null && goods(stats.exchangeReserve)],
+    ['Держатели', stats.holders != null && fmt(stats.holders, 0)],
+    ['Спред биржи', `${fmt(spreadFor(ticker) * 100, 2)}%`],
+  ];
+  set('assetFacts', facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value || '—'}</dd></div>`).join(''));
+  document.getElementById('assetCompanyLink').classList.toggle('hidden',
+    !computeMarkets().some(m => m.assets.some(a => a.ticker === ticker && a.isCompany)));
 }
+
+document.getElementById('assetStar').addEventListener('click', () => { toggleFavorite(currentAsset); renderAssetHeader(); });
 
 // ── КОМПАНИИ: кассы и взносы ─────────────────────────────────────────────────
 // Карточки не пересоздаются, а обновляются на месте: иначе обновление данных
@@ -1557,7 +1556,10 @@ function renderStock(company, box) {
     return row;
   }));
 }
-function fmtAmount(n) { return Number(n || 0).toLocaleString(LOCALE, { maximumFractionDigits: 4 }); }
+// У дробей меньше единицы — четыре значащие цифры, иначе 0,00002 BTC стало бы нулём
+function fmtAmount(n) {
+  return Number(n || 0).toLocaleString(LOCALE, Math.abs(n) < 1 ? { maximumSignificantDigits: 4 } : { maximumFractionDigits: 4 });
+}
 // «20 барр. OIL», а у монет без единицы — «20 BTC»
 function fmtGoods(n, coin) { return [fmtAmount(n), resources[coin]?.unit, coin].filter(Boolean).join(' '); }
 
@@ -1818,33 +1820,31 @@ function openAsset(ticker) {
   currentAsset = ticker;
   renderAssetHeader();
   selectedCoin = ticker;
-  try {
-    if (typeof createChartInstance === 'function') createChartInstance();
-  } catch (e) {
-    console.error('Не удалось построить график:', e);
-  }
-  updateTradeHint();
-  updateOrderHint();
+  // Без библиотеки графиков (не загрузилась) торговать всё равно можно
+  try { showChart().catch(console.error); } catch (e) { console.error('Не удалось построить график:', e); }
+  setTradeSide('buy');
+  document.getElementById('tradePrice').value = '';
+  document.getElementById('tradeDone').textContent = '';
+  document.getElementById('assetOrdersError').textContent = '';
+  renderAssetOrders();
   loadOrderBook();
   loadTopHolders(ticker);
-  renderExchangeReserve();
 }
 
-// Сколько актива реально можно купить прямо сейчас — фактический резерв
-// биржи (не max supply и не circulating — игроки прямо просили именно эту
-// цифру: "сколько валюты доступно на бирже на данный момент для покупки").
-function renderExchangeReserve() {
-  const el = document.getElementById('exchangeReserveInfo');
-  if (!el || !currentAsset) return;
-  const stats = marketStats[currentAsset];
-  if (!stats || stats.exchangeReserve == null) { el.textContent = ''; return; }
-  const dec = (prices[currentAsset] || 0) < 1 ? 4 : 2;
-  el.textContent = `Доступно на бирже сейчас: ${fmt(stats.exchangeReserve, dec)} ${[resources[currentAsset]?.unit, currentAsset].filter(Boolean).join(' ')}`;
-}
+document.getElementById('assetTabs').addEventListener('click', e => {
+  const btn = e.target.closest('[data-pane]');
+  if (!btn) return;
+  document.querySelectorAll('#assetTabs [data-pane]').forEach(b => {
+    b.classList.toggle('on', b === btn);
+    document.getElementById(b.dataset.pane).classList.toggle('hidden', b !== btn);
+  });
+  loadTopHolders(currentAsset);
+});
 
+// Обновляется каждый тик, поэтому только пока вкладка открыта
 async function loadTopHolders(ticker) {
   const body = document.getElementById('topHoldersBody');
-  if (!body) return;
+  if (document.getElementById('assetHoldersPane').classList.contains('hidden')) return;
   try {
     const res = await fetch(`/api/holders?coin=${encodeURIComponent(ticker)}`);
     const data = await res.json();
@@ -1862,7 +1862,7 @@ async function loadTopHolders(ticker) {
         : '';
       return `<tr>
         <td>${i + 1}</td>
-        <td>${h.isBot ? '🤖 ' : ''}${h.username}</td>
+        <td>${h.isBot ? '🤖 ' : ''}${escapeAttr(h.username)}</td>
         <td>${fmt(h.amount, dec)}${pctStr}</td>
       </tr>`;
     }).join('');
@@ -1910,84 +1910,169 @@ function recalcByPrices(p) {
     updateBudgetLocal(total);
   }
   if (lastPlayers) renderLeaderboard(lastPlayers, p);
-  updateTradeHint();
+  renderTradeForm();
 }
 
-// ── ТОРГОВАЯ ФОРМА: режим и подсказка ────────────────────────────────────────
-let tradeMode = 'qty';
+// ── ТОРГОВАЯ ФОРМА ───────────────────────────────────────────────────────────
+// Одна форма на всё: покупка или продажа, по рынку или по своей цене; объём
+// вводится деньгами или количеством либо выбирается долей от доступного.
+const trade = { side: 'buy', kind: 'market', unit: 'usd', pct: null };
+const tradeInput = document.getElementById('tradeAmount');
+const tradePrice = document.getElementById('tradePrice');
 
-function updateTradeHint() {
-  const hint   = document.getElementById('tradeHint');
-  const coin   = currentAsset;
-  const action = document.getElementById('tradeType')?.value;
-  if (!hint || !coin) return;
+function setTradeSide(side) {
+  trade.side = side;
+  trade.unit = side === 'buy' ? 'usd' : 'qty';
+  trade.pct  = null;
+  tradeInput.value = '';
+  renderTradeForm();
+}
 
-  const price = prices[coin] || 0;
+function setTradeKind(kind) {
+  trade.kind = kind;
+  if (kind === 'limit' && !tradePrice.value) {
+    const price = prices[currentAsset] || 0;
+    tradePrice.value = Number(price.toFixed(price < 1 ? 5 : 2)) || '';
+  }
+  renderTradeForm();
+}
 
-  const spread = spreadFor(coin);
+// Сколько получится по введённому: { qty, usd, price } или null, если не введено.
+// qty = Infinity — такую сумму продажей не выручить.
+function tradePlan() {
+  const coin = currentAsset, { side, kind, unit, pct } = trade;
+  const buy   = side === 'buy';
+  const limit = kind === 'limit' ? parseFloat(tradePrice.value) : null;
+  if (!(prices[coin] > 0) || (kind === 'limit' && !(limit > 0))) return null;
 
-  if (tradeMode === 'usd') {
-    const usdRaw = parseFloat(document.getElementById('tradeUsd')?.value) || 0;
-    if (price > 0 && usdRaw > 0) {
-      const coinQty = tradeQtyForUsd(coin, action, usdRaw);
-      hint.textContent = Number.isFinite(coinQty)
-        ? `≈ ${fmt(coinQty, 6)} ${coin} по ${fmtRef(usdRaw / coinQty, price < 1 ? 4 : 2)}${impactNote(coin, action, coinQty)}`
-        : 'Столько за продажу не выручить: цена упадёт раньше';
-    } else {
-      hint.textContent = '';
-    }
+  const usdOf = qty => limit ? qty * limit * (buy ? 1 + TRADE_FEE : 1 - TRADE_FEE) : tradeUsdForQty(coin, side, qty);
+  const qtyOf = usd => (limit ? usd / (limit * (buy ? 1 + TRADE_FEE : 1 - TRADE_FEE)) : tradeQtyForUsd(coin, side, usd)) * TRADE_ROUNDING;
+
+  let qty;
+  if (pct) {
+    // Доля считается заново перед каждой сделкой: цена и кошелёк меняются.
+    // По рынку нельзя купить больше, чем есть у биржи.
+    qty = buy ? qtyOf((lastWallet?.usd || 0) * pct / 100) : (lastWallet?.[coin] || 0) * pct / 100;
+    if (buy && !limit) qty = Math.min(qty, marketStats[coin]?.exchangeReserve ?? Infinity);
   } else {
-    const qty = parseFloat(document.getElementById('tradeAmount')?.value) || 0;
-    if (price > 0 && qty > 0) {
-      const usdVal = tradeUsdForQty(coin, action, qty);
-      const localNote = myCurrency.rate === 1 ? '' : ` (≈ ${fmtLocal(usdVal)})`;
-      hint.textContent = `≈ ${fmtRef(usdVal)}${localNote} (комиссия ${(TRADE_FEE * 100).toFixed(1)}% + спред ${(spread * 100).toFixed(2)}%${impactNote(coin, action, qty)})`;
+    const value = parseFloat(tradeInput.value);
+    if (!(value > 0)) return null;
+    qty = unit === 'usd' ? qtyOf(value) : value;
+  }
+  if (!(qty > 0)) return null;
+  const usd = usdOf(qty);
+  return { qty, usd, price: limit || usd / qty };
+}
+
+function renderTradeForm() {
+  const coin = currentAsset;
+  if (!coin) return;
+  const { side, kind, unit, pct } = trade;
+  const buy = side === 'buy';
+  const on  = (id, key, value) => document.querySelectorAll(`#${id} [data-${key}]`).forEach(b => {
+    b.classList.toggle('on', b.dataset[key] === String(value));
+    b.setAttribute('aria-pressed', b.dataset[key] === String(value));
+  });
+  on('tradeSides', 'side', side);
+  on('tradeKinds', 'kind', kind);
+  on('tradePresets', 'pct', pct);
+
+  const local = usd => myCurrency.rate === 1 ? '' : ` (≈ ${fmtLocal(usd)})`;
+  const cash  = lastWallet?.usd || 0;
+  document.getElementById('tradeAvail').textContent = buy ? fmtRef(cash) + local(cash) : fmtGoods(lastWallet?.[coin] || 0, coin);
+  document.getElementById('tradePriceField').classList.toggle('hidden', kind !== 'limit');
+  document.getElementById('tradeAmountLbl').textContent = unit === 'usd' ? 'Сумма' : 'Кол-во';
+  document.getElementById('tradeUnit').textContent = `${unit === 'usd' ? 'USC' : resources[coin]?.unit || coin} ⇄`;
+
+  const plan = tradePlan();
+  if (pct) tradeInput.value = plan ? (unit === 'usd' ? plan.usd.toFixed(2) : Number(plan.qty.toPrecision(8))) : '';
+
+  const rows = [];
+  let note = '';
+  if (plan && !Number.isFinite(plan.qty)) note = 'Столько за продажу не выручить: цена упадёт раньше';
+  else if (plan) {
+    const dec    = plan.price < 1 ? 5 : 2;
+    const market = prices[coin];
+    const total  = fmtRef(plan.usd) + local(plan.usd);
+    rows.push(buy ? ['Получите', `≈ ${fmtGoods(plan.qty, coin)}`] : ['Продаёте', fmtGoods(plan.qty, coin)]);
+    rows.push([buy ? (kind === 'limit' ? 'Резерв' : 'Заплатите') : 'Получите', `≈ ${total}`]);
+    if (kind === 'market') {
+      const move = Math.expm1((priceImpacts[coin] || 0) * plan.qty * (buy ? 1 : -1)) * 100;
+      rows.push(['Цена с комиссией', fmtRef(plan.price, dec)]);
+      if (Math.abs(move) >= 0.1) rows.push(['Сдвиг цены', `${move > 0 ? '+' : ''}${fmt(move, 1)}%`]);
     } else {
-      hint.textContent = '';
+      const now = buy ? plan.price >= market * (1 + spreadFor(coin)) : plan.price <= market * (1 - spreadFor(coin));
+      note = now ? 'Исполнится сразу' : 'Исполнится, когда цена дойдёт до указанной';
     }
   }
+  document.getElementById('tradeSummary').innerHTML =
+    rows.map(([label, value]) => `<div><span>${label}</span><b>${escapeAttr(value)}</b></div>`).join('') + (note && `<div class="note">${note}</div>`);
+
+  const submit = document.getElementById('tradeSubmit');
+  submit.textContent = kind === 'limit' ? 'Разместить ордер' : `${buy ? 'Купить' : 'Продать'} ${coin}`;
+  submit.classList.toggle('buy', buy);
+  submit.classList.toggle('sell', !buy);
 }
 
-document.querySelectorAll('.trade-mode-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    tradeMode = btn.dataset.mode;
-    document.querySelectorAll('.trade-mode-btn').forEach(b => b.classList.toggle('active', b === btn));
-    document.getElementById('fieldQty').classList.toggle('hidden', tradeMode !== 'qty');
-    document.getElementById('fieldUsd').classList.toggle('hidden', tradeMode !== 'usd');
-    updateTradeHint();
-  });
+document.getElementById('tradeForm').addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if (!btn || btn.type === 'submit') return;
+  document.getElementById('tradeError').textContent = '';
+  document.getElementById('tradeDone').textContent  = '';
+  if (btn.dataset.side) setTradeSide(btn.dataset.side);
+  if (btn.dataset.kind) setTradeKind(btn.dataset.kind);
+  if (btn.dataset.pct)  { trade.pct = Number(btn.dataset.pct); tradeInput.value = ''; renderTradeForm(); }
+  if (btn.id === 'tradeUnit') {
+    // Введённое переводим в новую единицу, чтобы объём сделки не изменился
+    const plan = tradePlan();
+    trade.unit = trade.unit === 'usd' ? 'qty' : 'usd';
+    if (!trade.pct) tradeInput.value = plan && Number.isFinite(plan.qty) ? Number((trade.unit === 'usd' ? plan.usd : plan.qty).toPrecision(8)) : '';
+    renderTradeForm();
+  }
+});
+document.getElementById('tradeForm').addEventListener('input', e => {
+  if (e.target === tradeInput) trade.pct = null;
+  document.getElementById('tradeError').textContent = '';
+  document.getElementById('tradeDone').textContent  = '';
+  renderTradeForm();
 });
 
-['tradeType','tradeAmount','tradeUsd'].forEach(id => {
-  document.getElementById(id)?.addEventListener('input', updateTradeHint);
-  document.getElementById(id)?.addEventListener('change', updateTradeHint);
-});
+document.getElementById('tradeForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err  = document.getElementById('tradeError');
+  const done = document.getElementById('tradeDone');
+  const btn  = document.getElementById('tradeSubmit');
+  const coin = currentAsset, { side, kind } = trade;
+  err.textContent = done.textContent = '';
 
-// Быстрые пресеты суммы ($100/$1000/$10000/Max) — только в режиме "По сумме".
-// Max считается так, чтобы при обратном пересчёте на сервере (usd -> qty по
-// bid-цене с учётом комиссии) итоговое количество точно не превышало то,
-// чем игрок реально владеет — иначе сделка могла бы быть отклонена из-за
-// крошечного расхождения в округлении.
-document.querySelectorAll('.trade-preset-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const coin = currentAsset;
-    const action = document.getElementById('tradeType')?.value;
-    const input = document.getElementById('tradeUsd');
-    if (!input || !coin) return;
-    let value;
-    if (btn.dataset.preset === 'max') {
-      if (action === 'buy') {
-        value = lastWallet ? (lastWallet.usd || 0) : 0;
-      } else {
-        const qtyOwned = lastWallet ? (lastWallet[coin] || 0) : 0;
-        value = tradeUsdForQty(coin, 'sell', qtyOwned);
-      }
-    } else {
-      value = parseFloat(btn.dataset.preset);
+  if (kind === 'limit' && !(parseFloat(tradePrice.value) > 0)) { err.textContent = 'Укажи цену исполнения'; return; }
+  const plan = tradePlan();
+  if (!plan) {
+    err.textContent = !trade.pct ? 'Укажи сумму' : side === 'buy' ? 'Недостаточно денег' : `У вас нет ${coin}`;
+    return;
+  }
+  if (!Number.isFinite(plan.qty)) return; // причина уже написана под полями
+
+  btn.disabled = true; // двойное нажатие не должно провести две сделки
+  try {
+    const res = kind === 'limit'
+      ? await api('POST', '/api/orders', { coin, side, price: plan.price, amount: plan.qty })
+      : await api('POST', '/api/trade', { coin, amount: plan.qty, action: side });
+    if (res.error) { err.textContent = res.error; return; }
+    if (currentAsset === coin) {
+      trade.pct = null;
+      tradeInput.value = '';
+      done.textContent = kind === 'limit' ? 'Ордер размещён' : `${side === 'buy' ? 'Куплено' : 'Продано'}: ${fmtGoods(plan.qty, coin)}`;
+      loadTopHolders(coin);
     }
-    input.value = value > 0 ? value.toFixed(2) : '';
-    updateTradeHint();
-  });
+    if (res.wallet) lastWallet = res.wallet;
+    await Promise.all([refreshAfterAction(), kind === 'limit' && loadOrders()]);
+  } catch (_) {
+    err.textContent = 'Нет связи с сервером';
+  } finally {
+    btn.disabled = false;
+    renderTradeForm();
+  }
 });
 
 // ── ЛИМИТНЫЕ ОРДЕРА ───────────────────────────────────────────────────────────
@@ -2009,57 +2094,34 @@ function currentBookCoin() {
   return currentAsset || currentCoins[0] || '';
 }
 
-function updateOrderHint() {
-  const hint   = document.getElementById('orderHint');
-  const coin   = currentAsset;
-  const side   = document.getElementById('orderSide')?.value;
-  if (!hint || !coin) return;
-
-  const price  = parseFloat(document.getElementById('orderPrice')?.value) || 0;
-  const amount = parseFloat(document.getElementById('orderAmount')?.value) || 0;
-  const market = prices[coin] || 0;
-
-  if (price <= 0 || amount <= 0) {
-    hint.textContent = market > 0
-      ? `Рынок: ${fmtRef(market, market < 1 ? 4 : 2)} — ордер сработает, когда курс дойдёт до лимита`
-      : '';
-    return;
-  }
-
-  const spread = spreadFor(coin);
-  if (side === 'buy') {
-    const need = price * amount * (1 + TRADE_FEE);
-    hint.textContent = `Резерв: ${fmtRef(need)} (с комиссией ${(TRADE_FEE * 100).toFixed(1)}%)` +
-      (market > 0 && price >= market * (1 + spread) ? ' · исполнится сразу' : '');
-  } else {
-    const get = price * amount * (1 - TRADE_FEE);
-    hint.textContent = `Резерв: ${fmt(amount, 6)} ${coin} → ≈ ${fmtRef(get)}` +
-      (market > 0 && price <= market * (1 - spread) ? ' · исполнится сразу' : '');
-  }
-}
+let lastOrders = null;
 
 function renderOrders(data) {
-  const body = document.getElementById('ordersBody');
-  const cnt  = document.getElementById('ordersCount');
-  const lock = document.getElementById('ordersLocked');
-  if (!body || !data || data.error) return;
-
+  if (!data || data.error) return;
+  lastOrders = data;
   if (data.maxOpen) maxOpenOrders = data.maxOpen;
 
-  const open   = data.open   || [];
-  const closed = data.closed || [];
-
-  if (cnt) cnt.textContent = `${open.length} / ${maxOpenOrders}`;
-
-  if (lock) {
-    const parts = [];
-    if ((data.lockedUsd || 0) > 0.005) parts.push(`${fmtRef(data.lockedUsd)}`);
-    for (const [coin, amt] of Object.entries(data.lockedCoins || {})) {
-      if (amt > 0) parts.push(`${fmt(amt, 6)} ${coin}`);
-    }
-    lock.textContent = parts.length ? `🔒 В резерве под ордера: ${parts.join(' · ')}` : '';
+  document.getElementById('ordersCount').textContent = `${(data.open || []).length} / ${maxOpenOrders}`;
+  const parts = [];
+  if ((data.lockedUsd || 0) > 0.005) parts.push(`${fmtRef(data.lockedUsd)}`);
+  for (const [coin, amt] of Object.entries(data.lockedCoins || {})) {
+    if (amt > 0) parts.push(`${fmt(amt, 6)} ${coin}`);
   }
+  document.getElementById('ordersLocked').textContent = parts.length ? `🔒 В резерве под ордера: ${parts.join(' · ')}` : '';
+  document.getElementById('ordersBody').innerHTML = orderRows(data.open || [], data.closed || []);
+  renderAssetOrders();
+}
 
+// На странице актива — только ордера на него
+function renderAssetOrders() {
+  if (!currentAsset) return;
+  const mine = list => (list || []).filter(o => o.coin === currentAsset);
+  const open = mine(lastOrders?.open);
+  document.getElementById('assetOrdersCount').textContent = open.length || '';
+  document.getElementById('assetOrdersBody').innerHTML = orderRows(open, mine(lastOrders?.closed));
+}
+
+function orderRows(open, closed) {
   const rows = [];
   for (const o of open) {
     const dec  = o.price < 1 ? 5 : 2;
@@ -2069,7 +2131,7 @@ function renderOrders(data) {
       <td data-label="Тип"><span class="${o.side === 'buy' ? 'ord-side-buy' : 'ord-side-sell'}">${o.side === 'buy' ? 'Покупка' : 'Продажа'}</span></td>
       <td data-label="Цена">${fmtRef(o.price, dec)}</td>
       <td data-label="Исполнено">${fmt(o.filled, 4)} / ${fmt(o.amount, 4)}<span class="ord-fill"><span style="width:${pct}%"></span></span></td>
-      <td data-label="Действие"><button class="ord-cancel" data-cancel="${o._id}">✕</button></td>
+      <td data-label="Действие"><button class="ord-cancel" data-cancel="${o._id}" aria-label="Отменить ордер">✕</button></td>
     </tr>`);
   }
   for (const o of closed.slice(0, 5)) {
@@ -2083,10 +2145,7 @@ function renderOrders(data) {
       <td data-label="Статус">${st}</td>
     </tr>`);
   }
-
-  body.innerHTML = rows.length
-    ? rows.join('')
-    : '<tr><td colspan="5" style="color:var(--mu);text-align:center;padding:14px">Активных ордеров нет</td></tr>';
+  return rows.length ? rows.join('') : '<tr><td colspan="5" class="table-empty">Активных ордеров нет</td></tr>';
 }
 
 function renderOrderBook(book) {
@@ -2121,7 +2180,7 @@ function renderOrderBook(book) {
 
   midEl.innerHTML =
     `<span class="ob-last">${fmtRef(book.price, dec)}</span>` +
-    `<span class="muted">биржа: ${fmtRef(book.bidPrice, dec)} / ${fmtRef(book.askPrice, dec)}</span>`;
+    `<span class="muted">биржа: ${fmt(book.bidPrice, dec)} / ${fmt(book.askPrice, dec)}</span>`;
 }
 
 async function loadOrders() {
@@ -2153,58 +2212,33 @@ function updateBookMid(p) {
   const dec = lastBook.price < 1 ? 5 : 2;
   midEl.innerHTML =
     `<span class="ob-last">${fmtRef(lastBook.price, dec)}</span>` +
-    `<span class="muted">биржа: ${fmtRef(lastBook.bidPrice, dec)} / ${fmtRef(lastBook.askPrice, dec)}</span>`;
+    `<span class="muted">биржа: ${fmt(lastBook.bidPrice, dec)} / ${fmt(lastBook.askPrice, dec)}</span>`;
 }
 
-document.getElementById('orderForm')?.addEventListener('submit', async e => {
-  e.preventDefault();
-  const err = document.getElementById('orderError');
-  err.textContent = '';
-  const coin   = currentAsset;
-  const side   = document.getElementById('orderSide').value;
-  const price  = parseFloat(document.getElementById('orderPrice').value);
-  const amount = parseFloat(document.getElementById('orderAmount').value);
-  if (!Number.isFinite(price) || price <= 0)   { err.textContent = 'Укажи цену исполнения'; return; }
-  if (!Number.isFinite(amount) || amount <= 0) { err.textContent = 'Укажи объём'; return; }
+// Отмена ордера — из списка на главной и на странице актива
+for (const [bodyId, errorId] of [['ordersBody', 'ordersError'], ['assetOrdersBody', 'assetOrdersError']]) {
+  document.getElementById(bodyId).addEventListener('click', async e => {
+    const btn = e.target.closest('[data-cancel]');
+    if (!btn) return;
+    const err = document.getElementById(errorId);
+    err.textContent = '';
+    btn.disabled = true;
+    const res = await api('DELETE', '/api/orders/' + encodeURIComponent(btn.dataset.cancel));
+    if (res.error) { err.textContent = res.error; btn.disabled = false; return; }
+    await Promise.all([refreshAfterAction(), loadOrders()]);
+  });
+}
 
-  const res = await api('POST', '/api/orders', { coin, side, price, amount });
-  if (res.error) { err.textContent = res.error; return; }
-  document.getElementById('orderAmount').value = '';
-  updateOrderHint();
-  await Promise.all([loadOrders(), loadOrderBook()]);
-  loadState();
-  if (currentAsset === coin) loadTopHolders(coin);
-});
-
-document.getElementById('ordersBody')?.addEventListener('click', async e => {
-  const btn = e.target.closest('[data-cancel]');
-  if (!btn) return;
-  const err = document.getElementById('orderError');
-  err.textContent = '';
-  btn.disabled = true;
-  const res = await api('DELETE', '/api/orders/' + encodeURIComponent(btn.dataset.cancel));
-  if (res.error) { err.textContent = res.error; btn.disabled = false; return; }
-  await Promise.all([loadOrders(), loadOrderBook()]);
-  loadState();
-});
-
-document.getElementById('obAsks')?.addEventListener('click', e => pickBookPrice(e));
-document.getElementById('obBids')?.addEventListener('click', e => pickBookPrice(e));
-
+// Клик по заявке в стакане: встречный лимитный ордер по её цене
 function pickBookPrice(e) {
   const row = e.target.closest('[data-price]');
   if (!row) return;
-  const priceInput = document.getElementById('orderPrice');
-  if (priceInput) priceInput.value = row.dataset.price;
-  const sideSel = document.getElementById('orderSide');
-  if (sideSel) sideSel.value = row.classList.contains('ask') ? 'buy' : 'sell';
-  updateOrderHint();
+  tradePrice.value = row.dataset.price;
+  setTradeSide(row.classList.contains('ask') ? 'buy' : 'sell');
+  setTradeKind('limit');
 }
-
-['orderSide','orderPrice','orderAmount'].forEach(id => {
-  document.getElementById(id)?.addEventListener('input', updateOrderHint);
-  document.getElementById(id)?.addEventListener('change', updateOrderHint);
-});
+document.getElementById('obAsks').addEventListener('click', pickBookPrice);
+document.getElementById('obBids').addEventListener('click', pickBookPrice);
 
 // ── КРЕДИТ UI ─────────────────────────────────────────────────────────────────
 function renderLoanInfo(info) {
@@ -2323,6 +2357,13 @@ function applyLoanUpdate(data) {
 }
 
 // ── ЗАГРУЗКА СОСТОЯНИЯ ────────────────────────────────────────────────────────
+// После своей сделки или ордера сервер сам присылает обновление через сокет
+// (walletUpdate, orderbookUpdate). Запрашиваем вручную, только если
+// связи нет: лишние запросы упираются в ограничение сервера.
+async function refreshAfterAction() {
+  if (!socket.connected) await Promise.all([loadState(), loadOrderBook()]);
+}
+
 async function loadState() {
   const [data, loanInfo, companies, currency, unions] = await Promise.all([
     api('GET', '/api/state'),
@@ -2345,7 +2386,6 @@ async function loadState() {
     currentCoins = data.coins;
     updateChartCoins(data.coins);
   }
-  if (data.basePrices) basePrices = data.basePrices;
   if (data.spreads) spreads = data.spreads;
   if (data.priceImpacts) priceImpacts = data.priceImpacts;
   if (data.marketStats) marketStats = data.marketStats;
@@ -2367,12 +2407,11 @@ async function loadState() {
   renderContracts();
   renderMarketNav();
   renderAssetList();
-  if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); }
+  if (currentAsset) { renderAssetHeader(); }
   if (myProfile.uiMode === 'simple') renderSimpleAssetList();
   renderLoanInfo(loanInfo);
   addPricePoint(data.prices);
-  updateTradeHint();
-  updateOrderHint();
+  renderTradeForm();
 
   if (data.maxOpenOrders) maxOpenOrders = data.maxOpenOrders;
 
@@ -2437,88 +2476,6 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   location.reload();
 });
 
-// ── ТОРГОВЛЯ: вычислить amount по режиму ──────────────────────────────────────
-function resolveTradeAmount(coin, action) {
-  const price = prices[coin] || 0;
-  if (price <= 0) return null;
-
-  if (tradeMode === 'usd') {
-    const usd = parseFloat(document.getElementById('tradeUsd').value);
-    if (!Number.isFinite(usd) || usd <= 0) return null;
-    const qty = tradeQtyForUsd(coin, action, usd) * TRADE_ROUNDING;
-    return Number.isFinite(qty) ? qty : null;
-  } else {
-    const qty = parseFloat(document.getElementById('tradeAmount').value);
-    if (!Number.isFinite(qty) || qty <= 0) return null;
-    return qty;
-  }
-}
-
-// ── ТОРГОВЛЯ: основная форма ──────────────────────────────────────────────────
-document.getElementById('tradeForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const coin   = currentAsset;
-  const action = document.getElementById('tradeType').value;
-  const err    = document.getElementById('tradeError');
-  err.textContent = '';
-
-  const amount = resolveTradeAmount(coin, action);
-  if (!amount) { err.textContent = 'Введите корректное значение'; return; }
-
-  const res = await api('POST', '/api/trade', { coin, amount, action });
-  if (res.error) { err.textContent = res.error; return; }
-  renderPortfolio(res.wallet);
-  loadState();
-  if (currentAsset === coin) loadTopHolders(coin);
-});
-
-// ── КУПИТЬ ВСЁ ────────────────────────────────────────────────────────────────
-document.getElementById('buyAllBtn').addEventListener('click', async () => {
-  const coin  = currentAsset;
-  const err   = document.getElementById('tradeError');
-  err.textContent = '';
-
-  if (!lastWallet) { err.textContent = 'Данные кошелька не загружены'; return; }
-  const usd   = lastWallet.usd || 0;
-  const price = prices[coin] || 0;
-  if (price <= 0) { err.textContent = 'Курс актива неизвестен'; return; }
-  if (usd < 0.01) { err.textContent = 'Недостаточно денег'; return; }
-
-  let amount = tradeQtyForUsd(coin, 'buy', usd) * TRADE_ROUNDING;
-
-  // "Купить на все деньги" — это buy-all, а не точный ввод количества:
-  // если биржа физически не располагает столькими монетами, покупаем
-  // сколько есть, а не падаем с ошибкой "биржа не располагает запасом".
-  const available = marketStats[coin]?.exchangeReserve;
-  if (available != null && amount > available) {
-    if (available <= 0) { err.textContent = `Биржа сейчас не располагает запасом ${coin}`; return; }
-    amount = available;
-  }
-
-  const res = await api('POST', '/api/trade', { coin, amount, action: 'buy' });
-  if (res.error) { err.textContent = res.error; return; }
-  renderPortfolio(res.wallet);
-  loadState();
-  loadTopHolders(coin);
-});
-
-// ── ПРОДАТЬ ВСЁ ───────────────────────────────────────────────────────────────
-document.getElementById('sellAllBtn').addEventListener('click', async () => {
-  const coin = currentAsset;
-  const err  = document.getElementById('tradeError');
-  err.textContent = '';
-
-  if (!lastWallet) { err.textContent = 'Данные кошелька не загружены'; return; }
-  const amount = lastWallet[coin] || 0;
-  if (amount <= 0) { err.textContent = `У вас нет ${coin}`; return; }
-
-  const res = await api('POST', '/api/trade', { coin, amount, action: 'sell' });
-  if (res.error) { err.textContent = res.error; return; }
-  renderPortfolio(res.wallet);
-  loadState();
-  loadTopHolders(coin);
-});
-
 // ── ПЕРЕВОД ───────────────────────────────────────────────────────────────────
 document.getElementById('transferForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -2574,7 +2531,6 @@ socket.on('priceUpdate', p => {
   prevPrices = { ...p };
   recalcByPrices(p);
   updateBookMid(p);
-  updateOrderHint();
   renderAssetList();
   if (currentAsset) { renderAssetHeader(); loadTopHolders(currentAsset); }
   if (myProfile.uiMode === 'simple') renderSimpleAssetList();
@@ -2583,7 +2539,7 @@ socket.on('priceUpdate', p => {
 socket.on('marketStats', s => {
   marketStats = s;
   renderAssetList();
-  if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); }
+  if (currentAsset) { renderAssetHeader(); }
   if (currentTab === 'treemap') renderPlayerTreemap();
 });
 
@@ -2666,7 +2622,7 @@ socket.on('coinsUpdated', ({ coins }) => {
     html.setAttribute('data-theme', next);
     try { localStorage.setItem('theme', next); } catch (_) {}
     syncIcon();
-    if (typeof createChartInstance === 'function') createChartInstance();
+    if (currentAsset) createChartInstance(); // цвета графика берутся из темы
   });
 })();
 

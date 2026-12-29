@@ -22,7 +22,7 @@ const {
   listUnions, listUnionsAdmin, returnHoldingsToReserve,
 } = require('../game/unions');
 const { getMarketStats } = require('../game/marketStats');
-const { allSparklines } = require('../game/marketHistory');
+const { allSparklines, getCandles } = require('../game/marketHistory');
 const amm = require('../game/amm');
 const { quoteTrade, impactFactor } = require('../game/pricing');
 const { withMoneyLock } = require('../game/lock');
@@ -129,21 +129,9 @@ router.get('/price-history', auth, async (req, res) => {
     const coin = (req.query.coin || '').toUpperCase();
     if (!coin) return res.json([]);
 
-    // Просто последние `limit` тиков — без прореживания/агрегации всей
-    // истории (эксперимент с этим ломал график при неравномерных
-    // интервалах между тиками). Хранится в БД по-прежнему всё без
-    // ограничений (см. отдельный фикс "история не удаляется") — тут лишь
-    // окно отображения на графике. Индекс {coin:1, ts:-1} делает сортировку
-    // с limit дешёвой даже при сотнях тысяч строк истории у монеты.
-    //
-    // full=1 — по явному запросу игрока ("Показать всю историю" в чарте)
-    // отдаём вообще всё без ограничения окна (те же сырые точки, не
-    // даунсемплинг) — верхний потолок здесь чисто защитный, на случай
-    // совсем экстремальных объёмов, а не настоящее прореживание.
-    const full  = req.query.full === '1' || req.query.full === 'true';
-    const limit = full
-      ? 2_000_000
-      : Math.min(Math.max(parseInt(req.query.limit) || 1000, 1), 7500);
+    // Последние `limit` тиков как есть — для мини-графиков пулов DEX.
+    // График на странице актива берёт готовые свечи из /candles.
+    const limit = Math.min(Math.max(parseInt(req.query.limit) || 1000, 1), 7500);
 
     const docs = await db.priceHistory.raw
       .find({ coin }, { projection: { _id: 0, price: 1, ts: 1 } })
@@ -153,6 +141,15 @@ router.get('/price-history', auth, async (req, res) => {
     docs.reverse();
 
     res.json(docs);
+  } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+// Свечи для графика: range = 1h, 6h, 24h, 7d или all (game/marketHistory.js)
+router.get('/candles', auth, async (req, res) => {
+  try {
+    const coin = String(req.query.coin || '').toUpperCase();
+    if (!(await getAllCoins()).includes(coin)) return res.json({ error: 'Неизвестная монета' });
+    res.json(await getCandles(coin, String(req.query.range || '24h')));
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 

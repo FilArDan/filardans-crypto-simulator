@@ -5,7 +5,7 @@
 const UNITS_EN = { 'барр.': 'bbl', 'т': 't', 'кг': 'kg', 'г': 'g', 'унц.': 'oz', 'л': 'l', 'м³': 'm³', 'шт.': 'pcs' };
 const LANG_EN = {
   ...Object.fromEntries(Object.entries(UNITS_EN).flatMap(([ru, en]) => [
-    [ru, en], [`${ru} {}`, `${en} {}`], [`{n} ${ru}`, `{} ${en}`], [`{n} ${ru} {}`, `{} ${en} {}`],
+    [ru, en], [`${ru} {}`, `${en} {}`], [`{n} ${ru}`, `{} ${en}`], [`{n} ${ru} {}`, `{} ${en} {}`], [`{n} ${ru} {}, {}`, `{} ${en} {}, {}`],
     [`{n} ${ru} {} ({})`, `{} ${en} {} ({})`],
   ])),
 
@@ -282,6 +282,15 @@ const LANG_EN = {
   'Такого ресурса нет': 'No such resource',
   'Ресурсы и производство': 'Resources and production',
   'Ресурс торгуется как монета. Кто его производит, выбираете вы в разделе «Компании». Владелец строит предприятие на деньги кассы: уровень 1 стоит одну цену постройки, уровень 2 — две, и так до 5. Раз в час товар приходит на склад компании, расходы уходят бирже. Товар берётся из хранилища монеты, потраченное сырьё возвращается в своё хранилище.': 'A resource trades like a coin. You choose who produces it in the “Companies” section. The owner builds a plant with treasury money: level 1 costs one building price, level 2 costs two, and so on up to 5. Once an hour the goods arrive in the company’s stock and the costs go to the exchange. Goods come out of the coin’s vault, and used raw materials return to their own vault.',
+  'Уголь': 'Coal',
+  'Сталь': 'Steel',
+  'Пластик': 'Plastic',
+  'Железо': 'Iron',
+  'Медь': 'Copper',
+  'Силикаты': 'Silicates',
+  'Второе сырьё': 'Second raw material',
+  'Второго на единицу': 'Second material per unit',
+  'Сырьё {} указано дважды': 'Raw material {} is listed twice',
   'Удалить ресурс': 'Delete resource',
   'Удалить ресурс {}?': 'Delete the resource {}?',
   'Биржа выкупит его у всех по текущей цене.': 'The exchange will buy it back from everyone at the current price.',

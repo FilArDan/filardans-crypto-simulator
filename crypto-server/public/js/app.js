@@ -1298,7 +1298,12 @@ function renderPlant(c, card) {
   part('pOwner').classList.toggle('hidden', c.ownerNation !== myUsername);
   part('pBuy').classList.toggle('hidden', !inputs.length);
   fillOptions(part('pBuy').querySelector('select'), inputs.map(([coin]) => [coin, coin]));
-  part('pBuy').querySelector('input').placeholder = inputs.length ? `на сутки: ${fmtAmount(inputs[0][1] * 24)}` : '';
+  const showDaily = () => {
+    const need = inputs.find(([coin]) => coin === part('pBuy').querySelector('select').value);
+    part('pBuy').querySelector('input').placeholder = need ? `на сутки: ${fmtAmount(need[1] * 24)}` : '';
+  };
+  part('pBuy').querySelector('select').onchange = showDaily;
+  showDaily();
   part('pBuild').classList.toggle('hidden', p.nextCost === null);
   part('pBuild').textContent  = p.level ? `Улучшить за ${fmtRef(p.nextCost)}` : `Построить за ${fmtRef(p.nextCost)}`;
   part('pToggle').classList.toggle('hidden', !p.level);

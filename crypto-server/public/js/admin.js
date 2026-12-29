@@ -1372,6 +1372,9 @@ const RESOURCE_PRESETS = {
   'Полупроводники': { ticker: 'CHIP', unit: 'шт.', price: 400,  vol: 3,   liquidity: 0.25, supply: 20000,  perHour: 10,  unitCost: 220,  buildCost: 40000, input: 'OIL', inputAmount: 1 },
   'Золото':         { ticker: 'GOLD', unit: 'унц.', price: 2000, vol: 0.7, liquidity: 0.25, supply: 5000,   perHour: 1,   unitCost: 1400, buildCost: 20000, input: '', inputAmount: '' },
   'Древесина':      { ticker: 'WOOD', unit: 'м³', price: 15,   vol: 1.5, liquidity: 0.25, supply: 200000, perHour: 80,  unitCost: 10,   buildCost: 8000,  input: '', inputAmount: '' },
+  'Уголь':          { ticker: 'COAL', unit: 'т', price: 12, vol: 2, liquidity: 0.15, supply: 500000, perHour: 100, unitCost: 7, buildCost: 10000 },
+  'Сталь':          { ticker: 'STEEL', unit: 'т', price: 75, vol: 2, liquidity: 0.25, supply: 100000, perHour: 30, unitCost: 9, buildCost: 14000, input: 'IRON', inputAmount: 1.5, input2: 'COAL', inputAmount2: 1 },
+  'Пластик':        { ticker: 'PLAST', unit: 'т', price: 130, vol: 2.5, liquidity: 0.25, supply: 60000, perHour: 20, unitCost: 20, buildCost: 15000, input: 'OIL', inputAmount: 1 },
 };
 
 async function loadResources() {
@@ -1418,18 +1421,20 @@ async function deleteResource(ticker) {
 
 function editResource(ticker) {
   const r = allResources.find(x => x.ticker === ticker);
-  const [input = '', inputAmount = ''] = Object.entries(r.inputs)[0] || [];
-  fillResourceForm({ ticker, name: r.name, unit: r.unit || '', perHour: r.perHour, unitCost: r.unitCost, buildCost: r.buildCost, input, inputAmount });
+  const [[input, inputAmount] = [], [input2, inputAmount2] = []] = Object.entries(r.inputs);
+  fillResourceForm({ ticker, name: r.name, unit: r.unit || '', perHour: r.perHour, unitCost: r.unitCost, buildCost: r.buildCost, input, inputAmount, input2, inputAmount2 });
   document.getElementById('resourceForm').scrollIntoView({ block: 'center' });
 }
 
 function fillResourceInputs() {
-  const select = document.getElementById('resourceForm').elements.input;
-  const old    = select.value;
+  const { input, input2 } = document.getElementById('resourceForm').elements;
   const shares = new Set(allCompanies.map(c => c.ticker));
-  select.replaceChildren(new Option('не нужно', ''), ...COINS.filter(c => !shares.has(c)).map(c => new Option(c, c)));
-  select.value = old;
-  if (select.selectedIndex < 0) select.value = '';
+  for (const select of [input, input2]) {
+    const old = select.value;
+    select.replaceChildren(new Option('не нужно', ''), ...COINS.filter(c => !shares.has(c)).map(c => new Option(c, c)));
+    select.value = old;
+    if (select.selectedIndex < 0) select.value = '';
+  }
 }
 
 function updateResourceForm() {
@@ -1443,7 +1448,9 @@ function updateResourceForm() {
   field.name.closest('label').hidden = !!coinMeta[ticker]?.isBase;
   const num = name => parseFloat(field[name].value) || 0;
   const price  = exists ? prices[ticker] : num('price');
-  const inputs = field.input.value ? { [field.input.value]: num('inputAmount') } : {};
+  const inputs = {};
+  if (field.input.value)  inputs[field.input.value]  = num('inputAmount');
+  if (field.input2.value) inputs[field.input2.value] = num('inputAmount2');
   const profit = resourceProfit({ perHour: num('perHour'), unitCost: num('unitCost'), inputs }, price);
   const emptyVault = exists && !(coinMeta[ticker]?.vaultRemaining > 0);
   document.getElementById('resourceHint').textContent = emptyVault
@@ -1461,8 +1468,9 @@ function updateResourceForm() {
     btn.className = 'btn btn-secondary btn-sm';
     btn.textContent = name;
     btn.addEventListener('click', () => {
-      if (preset.input && !COINS.includes(preset.input)) { alert(`Сначала создайте ресурс ${preset.input}: он нужен как сырьё.`); return; }
-      fillResourceForm({ name, ...preset });
+      const missing = [preset.input, preset.input2].find(coin => coin && !COINS.includes(coin));
+      if (missing) { alert(`Сначала создайте ресурс ${missing}: он нужен как сырьё.`); return; }
+      fillResourceForm({ name, input: '', inputAmount: '', input2: '', inputAmount2: '', ...preset });
     });
     return btn;
   }));

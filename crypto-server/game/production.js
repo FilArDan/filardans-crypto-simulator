@@ -40,12 +40,14 @@ async function saveResource(body) {
     inputs:    {},
     unit:      String(body.unit || '').trim().slice(0, 12),
   };
-  const input = cleanTicker(body.input);
-  if (input) {
+  for (const [rawInput, amount] of [[body.input, body.inputAmount], [body.input2, body.inputAmount2]]) {
+    const input = cleanTicker(rawInput);
+    if (!input) continue;
+    if (production.inputs[input]) throw new Error(`Сырьё ${input} указано дважды`);
     if (input === ticker) throw new Error('Ресурс не может быть сырьём для самого себя');
     if (!(await db.prices.findOne({ coin: input })) || await db.companies.findOne({ ticker: input }))
       throw new Error(`Сырья ${input} нет на рынке`);
-    production.inputs[input] = numberFrom(body.inputAmount, 0.0001, 1e6, 'сырьё на единицу');
+    production.inputs[input] = numberFrom(amount, 0.0001, 1e6, 'сырьё на единицу');
   }
 
   // Одинаковые названия в списках не различить

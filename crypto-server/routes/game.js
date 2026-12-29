@@ -268,7 +268,7 @@ router.post('/trade', auth, async (req, res) => {
     if (!allCoins.includes(coin)) return res.json({ error: 'Неизвестная монета' });
 
     const { canTrade, resolveReserveAccount } = require('../game/unions');
-    const access = await canTrade(req.session.username, coin);
+    const access = await canTrade(req.session.username, coin, action);
     if (!access.ok) return res.json({ error: access.reason });
     const reserveAccount = await resolveReserveAccount(coin);
 
@@ -1157,11 +1157,23 @@ router.post('/admin/company/create', auth, adminOnly, async (req, res) => {
 
 router.post('/admin/company/params', auth, adminOnly, async (req, res) => {
   try {
-    const { ticker, revenuePerTick, ownerNation, icon } = req.body;
-    const company = await updateCompany(ticker, { revenuePerTick, ownerNation, icon });
-    const ev = { ts: Date.now(), text: `Админ изменил параметры компании ${company.ticker}` };
+    const { ticker, revenuePerTick, ownerNation, icon, visibility } = req.body;
+    const company = await updateCompany(ticker, { revenuePerTick, ownerNation, icon, visibility });
+    const io = req.app.get('io');
+    // После закрытия заявки на покупку остаются только у тех, у кого есть доступ
+    if (visibility === 'private') {
+      const { canTrade } = require('../game/unions');
+      await cancelOrdersForCoin(company.ticker, io, async o => o.side === 'sell' || (await canTrade(o.username, company.ticker)).ok);
+    }
+    const ev = {
+      ts: Date.now(),
+      text: visibility === 'public'  ? `Админ открыл акции ${company.ticker} для всех`
+          : visibility === 'private' ? `Админ закрыл акции ${company.ticker} для новых покупателей`
+          : `Админ изменил параметры компании ${company.ticker}`,
+    };
     await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    io.emit('newEvent', ev);
+    if (visibility != null) io.emit('coinsUpdated', { coins: await getAllCoins() });
     res.json({ ok: true, company });
   } catch(e) { res.status(400).json({ error: e.message }); }
 });

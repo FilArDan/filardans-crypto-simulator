@@ -3,6 +3,7 @@
 const { db, EXCHANGE_USERNAME } = require('../db');
 const { quoteTrade, amountForBudget, impactFactor } = require('./pricing');
 const { shareTradeFee } = require('./companies');
+const { isOpenCompany } = require('./unions');
 
 // Была рассинхронизирована с TRADE_FEE в game.js/orders.js (0.004) — боты
 // торгуют почти на каждом тике и составляют основной объём сделок, поэтому
@@ -19,31 +20,38 @@ async function getBasePrice(coin) {
   return (doc && (doc.basePrice || doc.price)) || null;
 }
 
-// ── Ресурсы: боты не скупают рынок ───────────────────────────────────────────
-// Ресурс нужен компаниям как сырьё, а боты без ограничения выкупают с биржи
-// всё. Поэтому на бирже должна оставаться доля RESOURCE_FLOOR от всего, что
-// вышло из хранилища: покупку, которая уводит запас ниже, бот не делает, а
-// уже купленное лишнее боты понемногу продают обратно.
-const RESOURCE_FLOOR = 0.5;
+// ── Ресурсы и акции: боты не скупают рынок ───────────────────────────────────
+// Ресурсы нужны компаниям как сырьё, акции — игрокам, а боты без ограничения
+// выкупают с биржи всё. Поэтому на бирже должна оставаться доля EXCHANGE_FLOOR
+// от всего, что туда вышло: покупку, которая уводит запас ниже, бот не делает,
+// а уже купленное лишнее боты понемногу продают обратно.
+const EXCHANGE_FLOOR = 0.5;
 // На столько продажа лишнего сдвигает цену за тик. Цена при этом тянется к
 // базовой (market.js), поэтому опускается максимум примерно на 10% ниже неё.
-const RESOURCE_RETURN_IMPACT = 0.0002;
+const RETURN_IMPACT = 0.0002;
 
-// Сколько ресурса должно оставаться на бирже; для обычных монет 0
-function resourceFloor(doc) {
-  return doc.production ? Math.max(0, (doc.supply || 0) - (doc.vaultRemaining || 0)) * RESOURCE_FLOOR : 0;
+// Сколько должно оставаться на бирже; для обычных монет 0. company — запись из
+// db.companies, если тикер — компания.
+function exchangeFloor(doc, company) {
+  const supply = doc.supply || 0;
+  if (doc.production) return Math.max(0, supply - (doc.vaultRemaining || 0)) * EXCHANGE_FLOOR;
+  if (!company) return 0;
+  // Из закрытой компании боты выходят полностью
+  if (!isOpenCompany(company) && !(company.unionCodes || []).length) return supply;
+  return supply * (1 - (company.statePct || 0) / 100) * EXCHANGE_FLOOR;
 }
 
 // Какую долю своего запаса каждый бот продаёт за этот тик: { OIL: 0.0003 }
-async function resourceReturns(bots) {
+async function excessReturns(bots) {
   const exch = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
+  const companies = new Map((await db.companies.find({})).map(c => [c.ticker, c]));
   const shares = {};
-  for (const doc of await db.prices.find({ production: { $exists: true } })) {
-    const missing = resourceFloor(doc) - (exch?.[doc.coin] || 0);
+  for (const doc of await db.prices.find({})) {
+    const missing = exchangeFloor(doc, companies.get(doc.coin)) - (exch?.[doc.coin] || 0);
     const held    = bots.reduce((sum, b) => sum + (b.held?.[doc.coin] || 0), 0);
     const k       = impactFactor(doc);
     if (missing > 0 && held > 0 && k > 0)
-      shares[doc.coin] = Math.min(missing, held, RESOURCE_RETURN_IMPACT / k) / held;
+      shares[doc.coin] = Math.min(missing, held, RETURN_IMPACT / k) / held;
   }
   return shares;
 }
@@ -111,7 +119,7 @@ async function botBuy(bot, coin, spend, prices) {
   const amt = amountForBudget(doc, spend);
 
   const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-  if (!exchWallet || (exchWallet[coin] || 0) - resourceFloor(doc) < amt) return false;
+  if (!exchWallet || (exchWallet[coin] || 0) - exchangeFloor(doc, await db.companies.findOne({ ticker: coin })) < amt) return false;
 
   const prevTotal = (bot.held[coin] || 0) * (bot.avgP[coin] || 0);
   bot.usd -= cost;
@@ -484,7 +492,7 @@ async function replaceBotState(name, state) {
 }
 
 // ── Допуск ботов к компаниям с ограниченным листингом ────────────────────────
-// Обычные монеты и компании без ограничений доступны всем ботам, как и
+// Обычные монеты и открытые компании доступны всем ботам, как и
 // раньше. Приватная компания (без листинга на союз) боту недоступна вообще —
 // боты ими не владеют; листинг на союз открывает доступ только ботам-
 // участникам этого союза (game/unions.js#addBotMember). Строится один раз за
@@ -500,10 +508,9 @@ async function buildBotCoinFilter(allCoins) {
 
   return (botName) => allCoins.filter(coin => {
     const company = companyByTicker.get(coin);
-    if (!company) return true;
+    if (!company || isOpenCompany(company)) return true;
     const codes = company.unionCodes || [];
-    if (codes.length) return codes.some(c => (unionsByCode.get(c)?.botMembers || []).includes(botName));
-    return company.visibility !== 'private';
+    return codes.some(c => (unionsByCode.get(c)?.botMembers || []).includes(botName));
   });
 }
 
@@ -514,7 +521,7 @@ async function botTick(io, currentPrices) {
   const prices   = { ...currentPrices };
   const bots     = await listBotsRaw();
   const coinsFor = await buildBotCoinFilter(allCoins);
-  const returns  = await resourceReturns(bots);
+  const returns  = await excessReturns(bots);
 
   for (const bot of bots) {
     const b     = sanitizeBot(bot);

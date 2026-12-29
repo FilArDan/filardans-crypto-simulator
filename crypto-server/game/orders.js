@@ -279,7 +279,7 @@ async function placeOrder({ username, coin, side, price, amount }, io) {
   if (side !== 'buy' && side !== 'sell') return { error: 'Неверный тип ордера' };
 
   const { canTrade } = require('./unions');
-  const access = await canTrade(username, coin);
+  const access = await canTrade(username, coin, side);
   if (!access.ok) return { error: access.reason };
 
   const limitPrice = parseFloat(price);
@@ -432,9 +432,11 @@ async function getOrderBook(coin, username) {
 }
 
 // ── Массовая отмена (удаление монеты / игрока админом) ───────────────────────
-async function cancelOrdersForCoin(coin, io) {
+// keep(order) — какие ордера не трогать; без него снимаются все
+async function cancelOrdersForCoin(coin, io, keep) {
   const open = await db.orders.find({ coin, status: 'open' });
   for (const order of open) {
+    if (keep && await keep(order)) continue;
     await refundEscrow(order);
     await db.orders.update({ _id: order._id }, { $set: {
       status: 'cancelled', lockedUsd: 0, lockedCoin: 0, closedAt: Date.now(),

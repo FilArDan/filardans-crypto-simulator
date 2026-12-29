@@ -1159,9 +1159,9 @@ function renderCompanies() {
     const supply = (coinMeta[c.ticker] && coinMeta[c.ticker].supply) || 0;
     const mcap   = supply * (c.price || 0);
     const unionCodes = c.unionCodes || [];
-    const accessBadge = unionCodes.length
-      ? `<span class="tag-custom">${unionCodes.join(', ')}</span>`
-      : `<span class="lbl-inline">приватная</span>`;
+    const isOpen = c.visibility === 'public';
+    const accessBadge = `<span class="${isOpen ? 'tag-custom' : 'lbl-inline'}">${isOpen ? 'открытая' : 'закрытая'}</span>`
+      + (unionCodes.length ? ` <span class="tag-custom">${unionCodes.join(', ')}</span>` : '');
     const removeBtns = unionCodes.map(code =>
       `<button class="btn btn-dan btn-sm" onclick="removeCompanyListing('${c.ticker}','${code}')" title="Снять с биржи союза ${code}">✕${code}</button>`
     ).join('');
@@ -1203,6 +1203,8 @@ function renderCompanies() {
           <input type="url" class="coin-input" id="company-icon-${c.ticker}" value="${escapeAttr(c.icon || '')}" maxlength="500" placeholder="https://.../logo.png" style="width:220px">
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0 10px">
+          <span class="lbl-inline">Доступ к акциям:</span>
+          <button class="btn btn-secondary btn-sm" onclick="setCompanyAccess('${c.ticker}', '${isOpen ? 'private' : 'public'}')">${isOpen ? 'Закрыть' : 'Открыть для всех'}</button>
           <span class="lbl-inline">Листинг на союз:</span>
           <select id="company-union-${c.ticker}" style="width:140px">${unionOptions || '<option disabled>Нет союзов</option>'}</select>
           <button class="btn btn-secondary btn-sm" onclick="addCompanyListing('${c.ticker}')" ${allUnions.length ? '' : 'disabled'}>Вынести</button>
@@ -1211,6 +1213,14 @@ function renderCompanies() {
       </td>
     </tr>`;
   }).join('');
+}
+
+async function setCompanyAccess(ticker, visibility) {
+  if (visibility === 'private' && !confirm(`Закрыть акции ${ticker}?\nПокупать их смогут только владелец и союзы, на которые компания вынесена. Чужие заявки на покупку будут сняты, продать свои акции держатели смогут.`)) return;
+  const res = await api('POST', '/api/admin/company/params', { ticker, visibility });
+  if (res.error) { alert(res.error); return; }
+  document.getElementById('companiesBody').dataset.dirty = '';
+  await loadCompaniesData();
 }
 
 async function addCompanyListing(ticker) {
@@ -1276,6 +1286,7 @@ document.getElementById('createCompanyForm').addEventListener('submit', async e 
     totalShares:    document.getElementById('newCompanyShares').value,
     startPrice:     document.getElementById('newCompanyPrice').value,
     statePct:       document.getElementById('newCompanyStatePct').value,
+    visibility:     document.getElementById('newCompanyAccess').value,
     startCapital:   document.getElementById('newCompanyCapital').value,
     revenuePerTick: document.getElementById('newCompanyRevenue').value,
     vol:            parseFloat(document.getElementById('newCompanyVol').value) / 100,

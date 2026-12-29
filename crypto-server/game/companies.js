@@ -19,7 +19,7 @@ const COMPANY_FEE_SHARE   = 0.5;        // часть биржевой коми�
 const SUBSIDY_MIN_RESERVE = 500_000;    // ниже этого остатка биржа компаниям не платит
 
 // ── Создание компании ────────────────────────────────────────────────────────
-async function createCompany({ ticker, name, ownerNation, totalShares, startPrice, vol, drift, revenuePerTick, statePct, startCapital, icon }) {
+async function createCompany({ ticker, name, ownerNation, totalShares, startPrice, vol, drift, revenuePerTick, statePct, startCapital, icon, visibility }) {
   const cleanTicker = String(ticker || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
   if (!cleanTicker) throw new Error('Укажи тикер (1–8 букв/цифр)');
   const allCoins = await getAllCoins();
@@ -76,7 +76,7 @@ async function createCompany({ ticker, name, ownerNation, totalShares, startPric
     revenuePerTick: rev,
     cash: payment,
     lastDividendAt: Date.now(), // первая выплата — через час после основания
-    visibility: 'private',   // по умолчанию доступна только государству-владельцу
+    visibility: visibility === 'public' ? 'public' : 'private', // открыта всем или только владельцу и союзам
     unionCodes: [],          // публикуется на союзные биржи отдельным действием ГМа
     createdAt: Date.now(),
   });
@@ -85,7 +85,7 @@ async function createCompany({ ticker, name, ownerNation, totalShares, startPric
 }
 
 // ── Правка компании (доход/владелец/иконка) ──────────────────────────────────
-async function updateCompany(ticker, { revenuePerTick, ownerNation, icon }) {
+async function updateCompany(ticker, { revenuePerTick, ownerNation, icon, visibility }) {
   const t = String(ticker || '').toUpperCase();
   const company = await db.companies.findOne({ ticker: t });
   if (!company) throw new Error('Компания не найдена');
@@ -102,6 +102,10 @@ async function updateCompany(ticker, { revenuePerTick, ownerNation, icon }) {
     if (!ownerUser) throw new Error('Владелец не найден');
     patch.ownerNation = owner;
   }
+  if (visibility != null) {
+    if (!['public', 'private'].includes(visibility)) throw new Error('Неверный доступ к акциям');
+    patch.visibility = visibility;
+  }
   if (Object.keys(patch).length) await db.companies.update({ ticker: t }, { $set: patch });
 
   // Иконка компании — то же поле, что и у монет, живёт в db.prices (общая
@@ -113,17 +117,17 @@ async function updateCompany(ticker, { revenuePerTick, ownerNation, icon }) {
 
 // ── Список компаний с рыночными данными ──────────────────────────────────────
 // Игроку (username передан) возвращаются только доступные ему компании —
-// приватные видны лишь государству-владельцу, союзные — владельцу и
-// участникам перечисленных союзов. Админ (username не передан) видит все.
+// открытые видны всем, закрытые — владельцу, участникам перечисленных союзов и
+// тем, у кого уже есть акции. Админ (username не передан) видит все.
 async function listCompanies(prices, username) {
   const companies = await db.companies.find({});
+  const { canTrade, isOpenCompany } = require('./unions');
   const wallet = username ? await db.wallets.findOne({ username }) : null;
 
   let visible = companies;
   if (username) {
-    const { canTrade } = require('./unions');
     const checks = await Promise.all(companies.map(c => canTrade(username, c.ticker)));
-    visible = companies.filter((c, i) => checks[i].ok);
+    visible = companies.filter((c, i) => checks[i].ok || wallet?.[c.ticker] > 0);
   }
 
   const priceDocs = await db.prices.find({});
@@ -136,7 +140,7 @@ async function listCompanies(prices, username) {
       name:           c.name,
       ownerNation:    c.ownerNation,
       revenuePerTick: c.revenuePerTick,
-      visibility:     c.visibility || 'public',
+      visibility:     isOpenCompany(c) ? 'public' : 'private',
       unionCodes:     c.unionCodes || [],
       icon:           docByTicker[c.ticker]?.icon || null,
       supply:         docByTicker[c.ticker]?.supply || 0,

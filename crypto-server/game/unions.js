@@ -172,25 +172,29 @@ async function returnHoldingsToReserve(holdings) {
   }
 }
 
-async function canTrade(username, ticker) {
+// Открытая компания: акциями торгуют все. visibility не задан у компаний,
+// созданных до этого правила, — они тоже открыты, если не вынесены на союз.
+function isOpenCompany(company) {
+  return company.visibility === 'public' || (!company.visibility && !(company.unionCodes || []).length);
+}
+
+// side ('buy' | 'sell') передают при сделках: продать уже купленные акции можно
+// и после закрытия компании, иначе они застряли бы у держателя.
+async function canTrade(username, ticker, side) {
   const banned = await db.tradeRestrictions.findOne({ username, ticker });
   if (banned) return { ok: false, reason: 'Торговля этим активом вам запрещена' };
 
   const company = await db.companies.findOne({ ticker });
   if (company) {
-    if (company.ownerNation === username) return { ok: true };
+    if (company.ownerNation === username || side === 'sell' || isOpenCompany(company)) return { ok: true };
     const unionCodes = company.unionCodes || [];
-    if (company.visibility === 'private' && !unionCodes.length) {
-      return { ok: false, reason: `Акции ${ticker} доступны только владельцу компании` };
-    }
     if (unionCodes.length) {
       const unions = await Promise.all(unionCodes.map(c => db.unions.findOne({ code: c })));
       const isMember = unions.some(u => u && u.members.includes(username));
       if (isMember) return { ok: true };
       return { ok: false, reason: `Доступно только владельцу компании и участникам союзов: ${unionCodes.join(', ')}` };
     }
-    // visibility не задан (компании Фазы 1, созданные до этого правила) — публично, как раньше
-    return { ok: true };
+    return { ok: false, reason: `Акции ${ticker} доступны только владельцу компании` };
   }
 
   return { ok: true };
@@ -203,15 +207,14 @@ async function canTrade(username, ticker) {
 // открывает доступ ботам-участникам этого союза так же, как игрокам.
 async function canBotTrade(botName, ticker) {
   const company = await db.companies.findOne({ ticker });
-  if (!company) return true;
+  if (!company || isOpenCompany(company)) return true;
 
   const unionCodes = company.unionCodes || [];
   if (unionCodes.length) {
     const unions = await db.unions.find({ code: { $in: unionCodes } });
     return unions.some(u => (u.botMembers || []).includes(botName));
   }
-  if (company.visibility === 'private') return false;
-  return true; // legacy без visibility — публично, как раньше
+  return false;
 }
 
 // ── Списки для UI ─────────────────────────────────────────────────────────────
@@ -241,6 +244,7 @@ module.exports = {
   listRestrictions,
   resolveReserveAccount,
   returnHoldingsToReserve,
+  isOpenCompany,
   canTrade,
   canBotTrade,
   listUnions,

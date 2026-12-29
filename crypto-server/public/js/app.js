@@ -623,7 +623,7 @@ function computeMarkets() {
     if (companyTickers.has(ticker)) {
       const comp = companyByTicker[ticker];
       if (!comp) return; // компания недоступна игроку — не показываем нигде
-      if (comp.unionCodes && comp.unionCodes.length) return; // вынесена на союз(ы) — только там
+      if (comp.unionCodes?.length && comp.visibility !== 'public') return; // закрытая и вынесена на союз(ы) — только там
     }
     const comp = companyByTicker[ticker];
     globalAssets.push({ ticker, name: comp ? comp.name : null, isCompany: !!comp });

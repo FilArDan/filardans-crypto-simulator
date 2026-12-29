@@ -257,6 +257,8 @@ const LANG_EN = {
   '{} ({}) теперь может производить {}': '{} ({}) can now produce {}',
   '{} ({}) больше ничего не производит': '{} ({}) no longer produces anything',
   'На рынке новый ресурс: {} ({})': 'New resource on the market: {} ({})',
+  'Админ переименовал ресурс {}: теперь это {}': 'Admin renamed the resource {}: it is now {}',
+  'Название «{}» уже занято ресурсом {}': 'The name “{}” is already used by the resource {}',
   'Админ изменил производство {}': 'Admin changed the production of {}',
   'Неверное значение: {}': 'Invalid value: {}',
   'стоимость постройки': 'building cost',

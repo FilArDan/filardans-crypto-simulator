@@ -46,17 +46,25 @@ async function saveResource(body) {
     production.inputs[input] = numberFrom(body.inputAmount, 0.0001, 1e6, 'сырьё на единицу');
   }
 
+  // Одинаковые названия в списках не различить
+  const name = String(body.name || '').trim().slice(0, 40);
+  const twin = name && (await listResources()).find(r => r.ticker !== ticker && r.name.toLowerCase() === name.toLowerCase());
+  if (twin) throw new Error(`Название «${name}» уже занято ресурсом ${twin.ticker}`);
+
   const existing = await db.prices.findOne({ coin: ticker });
   if (existing) {
     await db.prices.update({ coin: ticker }, { $set: { production } });
-    return { ticker, created: false };
+    // У базовых монет (BTC и др.) название задано в коде, их записи здесь нет
+    const custom = name && await db.customCoins.findOne({ ticker });
+    const renamed = !!custom && custom.name !== name;
+    if (renamed) await db.customCoins.update({ ticker }, { $set: { name } });
+    return { ticker, name, created: false, renamed };
   }
 
   const price  = numberFrom(body.price, 0.0001, 1e9, 'цена');
   const supply = numberFrom(body.supply, 1, 1e15, 'тираж');
   const vol    = numberFrom(body.vol, 0.005, 0.30, 'волатильность');
   const liquidity = numberFrom(body.liquidity ?? 1, 0.05, 20, 'ликвидность');
-  const name   = String(body.name || '').trim().slice(0, 40) || ticker;
   const onExchange = supply * EXCHANGE_SHARE;
   await db.prices.insert({
     coin: ticker, price, basePrice: price, vol, drift: 0, liquidity, supply,
@@ -64,9 +72,9 @@ async function saveResource(body) {
   });
   await db.wallets.update({}, { $set: { [ticker]: 0 } }, { multi: true });
   await db.wallets.update({ username: EXCHANGE_USERNAME }, { $set: { [ticker]: onExchange } });
-  await db.customCoins.insert({ ticker, name, createdAt: Date.now() });
+  await db.customCoins.insert({ ticker, name: name || ticker, createdAt: Date.now() });
   await db.priceHistory.insert({ coin: ticker, price, ts: Date.now() });
-  return { ticker, name, created: true };
+  return { ticker, name: name || ticker, created: true };
 }
 
 async function listResources() {

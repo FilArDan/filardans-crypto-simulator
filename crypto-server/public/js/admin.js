@@ -1163,7 +1163,7 @@ function renderCompanies() {
     ).join('');
     const iconImg = c.icon ? `<img src="${escapeAttr(c.icon)}" class="coin-icon" onerror="this.style.display='none'">` : '';
     return `<tr>
-      <td style="display:flex;align-items:center;gap:8px">${iconImg}<strong>${c.ticker}</strong></td>
+      <td><span style="display:flex;align-items:center;gap:8px">${iconImg}<strong>${c.ticker}</strong></span></td>
       <td>${c.name}</td>
       <td>${c.ownerNation}</td>
       <td>${accessBadge}</td>
@@ -1187,9 +1187,9 @@ function renderCompanies() {
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0 10px">
           <span class="lbl-inline">Производит:</span>
-          <select id="company-resource-${c.ticker}" style="width:140px">
+          <select id="company-resource-${c.ticker}" style="width:210px">
             <option value="">ничего</option>
-            ${allResources.map(r => `<option value="${r.ticker}" ${c.plant?.resource === r.ticker ? 'selected' : ''}>${escapeAttr(r.name)}</option>`).join('')}
+            ${allResources.map(r => `<option value="${r.ticker}" ${c.plant?.resource === r.ticker ? 'selected' : ''}>${escapeAttr(r.name)} (${r.ticker})</option>`).join('')}
           </select>
           <button class="btn btn-secondary btn-sm" onclick="setCompanyResource('${c.ticker}')">Назначить</button>
           ${c.plant ? `<span class="lbl-inline">уровень ${c.plant.level}</span>` : ''}
@@ -1402,7 +1402,7 @@ function fillResourceForm(values) {
 function editResource(ticker) {
   const r = allResources.find(x => x.ticker === ticker);
   const [input = '', inputAmount = ''] = Object.entries(r.inputs)[0] || [];
-  fillResourceForm({ ticker, perHour: r.perHour, unitCost: r.unitCost, buildCost: r.buildCost, input, inputAmount });
+  fillResourceForm({ ticker, name: r.name, perHour: r.perHour, unitCost: r.unitCost, buildCost: r.buildCost, input, inputAmount });
   document.getElementById('resourceForm').scrollIntoView({ block: 'center' });
 }
 
@@ -1422,6 +1422,8 @@ function updateResourceForm() {
   const exists = COINS.includes(ticker);
   // У существующей монеты цена и тираж правятся в «Контроле рынка»
   form.querySelectorAll('[data-new]').forEach(el => { el.hidden = exists; });
+  // Название базовых монет (BTC и др.) не меняется
+  field.name.closest('label').hidden = !!coinMeta[ticker]?.isBase;
   const num = name => parseFloat(field[name].value) || 0;
   const price  = exists ? prices[ticker] : num('price');
   const inputs = field.input.value ? { [field.input.value]: num('inputAmount') } : {};

@@ -1298,8 +1298,9 @@ router.get('/admin/resources', auth, adminOnly, async (req, res) => {
 });
 
 router.post('/admin/resource/save', auth, adminOnly, contractRoute(async (req, io) => {
-  const { ticker, name, created } = await production.saveResource(req.body);
+  const { ticker, name, created, renamed } = await production.saveResource(req.body);
   io.emit('coinsUpdated', { coins: await getAllCoins() });
+  if (renamed) return `Админ переименовал ресурс ${ticker}: теперь это ${name}`;
   if (!created) return `Админ изменил производство ${ticker}`;
   io.emit('priceUpdate', await getAllPrices());
   return `На рынке новый ресурс: ${name} (${ticker})`;

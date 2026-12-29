@@ -49,7 +49,7 @@ img{display:block;max-width:100%;}
 .auth-switch{font-size:13px;color:var(--mu);text-align:center;}
 .auth-switch a{color:var(--pri);font-weight:600;}
 label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500;}
-input[type=text],input[type=password],input[type=number],select{
+input[type=text],input[type=password],input[type=number],input[type=url],select{
   padding:9px 12px;background:var(--sf2);border:1px solid var(--bd);
   border-radius:10px;font-size:13px;outline:none;width:100%;
   transition:border-color .15s;color:var(--txt);}

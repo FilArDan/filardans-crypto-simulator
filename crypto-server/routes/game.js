@@ -13,6 +13,7 @@ const {
   depositToCompany, adjustCompanyCash, shareTradeFee, closeCompanyCash,
 } = require('../game/companies');
 const contracts = require('../game/contracts');
+const production = require('../game/production');
 const {
   createUnion, addMember, removeMember, addBotMember, removeBotMember, deleteUnion,
   addCompanyUnionListing, removeCompanyUnionListing,
@@ -249,6 +250,7 @@ router.get('/state', auth, async (req, res) => {
       lockedCoins: orders.lockedCoins,
       maxOpenOrders: MAX_OPEN_ORDERS,
       companyTickers,
+      resources: Object.fromEntries((await production.listResources()).map(x => [x.ticker, x.name])),
       marketStats,
     });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -1218,13 +1220,13 @@ router.post('/company/deposit', auth, async (req, res) => {
 
 // ── КОНТРАКТЫ (game/contracts.js) ─────────────────────────────────────────────
 // action выполняет операцию и возвращает строку для ленты (или ничего)
-function contractRoute(action) {
+function contractRoute(action, icon = '📜') {
   return async (req, res) => {
     try {
       const io   = req.app.get('io');
       const text = await action(req, io);
       if (text) {
-        const ev = { ts: Date.now(), text: `📜 ${text}` };
+        const ev = { ts: Date.now(), text: `${icon} ${text}` };
         await db.events.insert(ev);
         io.emit('newEvent', ev);
       }
@@ -1287,6 +1289,41 @@ router.post('/company/sell', auth, contractRoute(async (req, io) => {
   io.emit('priceUpdate', await getAllPrices());
   return `${String(ticker).toUpperCase()} сбыла со склада ${Number(sold.amount.toFixed(4))} ${String(coin).toUpperCase()} за $${sold.proceeds.toFixed(2)}`;
 }));
+
+// ── РЕСУРСЫ И ПРОИЗВОДСТВО (game/production.js) ───────────────────────────────
+router.get('/admin/resources', auth, adminOnly, async (req, res) => {
+  try {
+    res.json(await production.listResources());
+  } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post('/admin/resource/save', auth, adminOnly, contractRoute(async (req, io) => {
+  const { ticker, name, created } = await production.saveResource(req.body);
+  io.emit('coinsUpdated', { coins: await getAllCoins() });
+  if (!created) return `Админ изменил производство ${ticker}`;
+  io.emit('priceUpdate', await getAllPrices());
+  return `На рынке новый ресурс: ${name} (${ticker})`;
+}, '🏭'));
+
+router.post('/admin/company/resource', auth, adminOnly, contractRoute(async req => {
+  const c = await production.assignResource(req.body.ticker, req.body.resource);
+  return c.resource ? `${c.name} (${c.ticker}) теперь может производить ${c.resource}` : `${c.name} (${c.ticker}) больше ничего не производит`;
+}, '🏭'));
+
+router.post('/company/build', auth, contractRoute(async req => {
+  const { company, level } = await production.buildLevel(req.session.username, req.body.ticker);
+  return `${company.name} (${company.ticker}) построила уровень ${level}: ${company.resource}`;
+}, '🏭'));
+
+router.post('/company/producing', auth, contractRoute(async req => {
+  await production.setProducing(req.session.username, req.body.ticker, req.body.on === true);
+}, '🏭'));
+
+router.post('/company/buy', auth, contractRoute(async (req, io) => {
+  const { company, coin, amount, cost } = await production.buyInput(req.session.username, req.body.ticker, req.body.coin, req.body.amount);
+  io.emit('priceUpdate', await getAllPrices());
+  return `${company.name} (${company.ticker}) взяла сырьё: ${Number(amount.toFixed(4))} ${coin} за $${cost.toFixed(2)}`;
+}, '🏭'));
 
 router.post('/admin/company/listing', auth, adminOnly, async (req, res) => {
   try {

@@ -316,6 +316,27 @@
           <button type="button" class="btn btn-secondary btn-sm" data-trade>Торговать акциями</button>
           <div class="err-msg" data-f="error"></div>
         </form>
+        <div data-f="plant" class="hidden" style="margin-top:6px;padding-top:12px;border-top:1px solid var(--bd)">
+          <h2 data-f="pTitle"></h2>
+          <div class="loan-row"><span class="lbl-inline">Состояние</span><span data-f="pState" style="font-weight:700"></span></div>
+          <div class="loan-row"><span class="lbl-inline">Уровень</span><span data-f="pLevel"></span></div>
+          <div class="loan-row"><span class="lbl-inline">Выпуск в час</span><span data-f="pOutput"></span></div>
+          <div class="loan-row"><span class="lbl-inline">Расходы в час</span><span data-f="pCost"></span></div>
+          <div class="loan-row"><span class="lbl-inline">Сырьё в час</span><span data-f="pInputs"></span></div>
+          <div class="loan-row"><span class="lbl-inline">Прибыль в час по рынку</span><span data-f="pProfit" style="font-weight:700"></span></div>
+          <div class="loan-row"><span class="lbl-inline">Следующая партия</span><span data-f="pNext"></span></div>
+          <div class="loan-row"><span class="lbl-inline">Прошлая партия</span><span data-f="pLast"></span></div>
+          <div data-f="pOwner" class="compact-form" style="margin-top:10px">
+            <form data-f="pBuy" class="compact-form">
+              <label class="fld">Купить сырьё<select></select></label>
+              <input type="number" step="any" min="0" aria-label="Количество">
+              <button type="submit" class="btn btn-secondary btn-sm">Купить на склад</button>
+            </form>
+            <button type="button" class="btn btn-primary btn-sm" data-f="pBuild"></button>
+            <button type="button" class="btn btn-secondary btn-sm" data-f="pToggle"></button>
+            <div class="err-msg" data-f="pError"></div>
+          </div>
+        </div>
       </div>
     </template>
 

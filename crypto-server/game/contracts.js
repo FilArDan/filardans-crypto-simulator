@@ -14,7 +14,7 @@
  *            cancelled — снят без последствий: каждому возвращается своё.
  *
  * Склад компании (company.held) — монеты, которые ей принадлежат: полученные
- * по контрактам или оставшиеся от сорванной поставки.
+ * по контрактам, оставшиеся от сорванной поставки и произведённые (production.js).
  */
 const { db, EXCHANGE_USERNAME, DEFAULT_SPREAD } = require('../db');
 const { quoteTrade } = require('./pricing');
@@ -139,8 +139,26 @@ async function findActiveAsExecutor(username, id, type) {
   return { contract, company };
 }
 
-// Поставка: сначала со склада, остальное покупается у биржи на деньги кассы по
-// тем же правилам, что у игроков (средняя цена сделки + спред + комиссия).
+// Покупка у биржи на деньги кассы по тем же правилам, что у игроков (средняя
+// цена сделки + спред + комиссия). Куда положить монеты, решает вызывающий.
+async function buyForCompany(company, coin, amount) {
+  const doc  = await db.prices.findOne({ coin });
+  const exch = await db.wallets.findOne({ username: EXCHANGE });
+  if (!doc) throw new Error('Такой монеты больше нет');
+  if ((exch[coin] || 0) < amount) throw new Error(`У биржи только ${(exch[coin] || 0).toFixed(4)} ${coin}`);
+  const spread = doc.spread > 0 ? doc.spread : DEFAULT_SPREAD;
+  const base   = quoteTrade(doc, amount, 'buy').avgPrice * (1 + spread) * amount;
+  const cost   = base * (1 + TRADE_FEE);
+  if ((company.cash || 0) < cost)
+    throw new Error(`В кассе $${(company.cash || 0).toFixed(2)}, а закупка стоит $${cost.toFixed(2)}`);
+  await addMoney(company.ticker, -cost);
+  await db.wallets.update({ username: EXCHANGE }, { $inc: { usd: +cost, [coin]: -amount } });
+  require('./volume').recordTrade(coin, base);
+  await require('./market').applyTradePressure(coin, amount, 'buy');
+  return cost;
+}
+
+// Поставка: сначала со склада, остальное покупается у биржи
 async function supplyContract(username, id, rawAmount) {
   const { contract, company } = await findActiveAsExecutor(username, id, 'supply');
   const { coin } = contract;
@@ -152,22 +170,7 @@ async function supplyContract(username, id, rawAmount) {
   const fromStock = Math.min(amount, company.held?.[coin] || 0);
   const toBuy     = amount - fromStock;
 
-  let cost = 0;
-  if (toBuy > 0) {
-    const doc  = await db.prices.findOne({ coin });
-    const exch = await db.wallets.findOne({ username: EXCHANGE });
-    if (!doc) throw new Error('Такой монеты больше нет');
-    if ((exch[coin] || 0) < toBuy) throw new Error(`У биржи только ${(exch[coin] || 0).toFixed(4)} ${coin}`);
-    const spread = doc.spread > 0 ? doc.spread : DEFAULT_SPREAD;
-    const base   = quoteTrade(doc, toBuy, 'buy').avgPrice * (1 + spread) * toBuy;
-    cost = base * (1 + TRADE_FEE);
-    if ((company.cash || 0) < cost)
-      throw new Error(`В кассе $${(company.cash || 0).toFixed(2)}, а закупка стоит $${cost.toFixed(2)}`);
-    await addMoney(company.ticker, -cost);
-    await db.wallets.update({ username: EXCHANGE }, { $inc: { usd: +cost, [coin]: -toBuy } });
-    require('./volume').recordTrade(coin, base);
-    await require('./market').applyTradePressure(coin, toBuy, 'buy');
-  }
+  const cost = toBuy > 0 ? await buyForCompany(company, coin, toBuy) : 0;
   await addCoins(company.ticker, coin, -fromStock);
 
   const complete = amount === left;
@@ -291,6 +294,7 @@ async function releaseCompany(ticker, io) {
 
 // Монета исчезает: склады выкупаются по той же цене, что и кошельки игроков
 async function releaseCoin(coin, price, io) {
+  await require('./production').releaseCoin(coin);
   for (const contract of await db.contracts.find({ status: { $in: LIVE }, coin }))
     await announce(io, await closeContract(contract, 'cancelled'), `монета ${coin} удалена`);
   for (const company of await db.companies.find({ [`held.${coin}`]: { $exists: true } })) {
@@ -326,5 +330,5 @@ async function listContracts(username) {
 
 module.exports = {
   createContract, takeContract, supplyContract, submitContract, withdrawContract, resolveContract,
-  processContracts, announce, sellStock, releaseCompany, releaseCoin, listContracts, customerName,
+  processContracts, announce, buyForCompany, sellStock, releaseCompany, releaseCoin, listContracts, customerName,
 };

@@ -200,6 +200,7 @@ async function tick(io) {
   const { processCompanies } = require('./companies');
   await processCompanies(io);
   await require('./contracts').processContracts(io);
+  await require('./production').processProduction(io);
 
   // Заставляем резервный фонд МТП после каждого цикла
   if (io) {

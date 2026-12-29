@@ -25,6 +25,7 @@ let lastUnions    = [];
 // чтобы верно исключить из «Общего рынка» компании, к которым у игрока нет
 // доступа (иначе они по ошибке попали бы в общий список).
 let allCompanyTickers = [];
+let resourceNames = {}; // тикер ресурса → название
 
 // ── Рынки и навигация по активам ─────────────────────────────────────────────
 // «Рынок» — чисто клиентская группировка тикеров: общий рынок (крипта +
@@ -616,7 +617,9 @@ function computeMarkets() {
   const companyTickers = new Set(allCompanyTickers);
 
   const globalAssets = [];
+  const resourceAssets = [];
   currentCoins.forEach(ticker => {
+    if (resourceNames[ticker]) { resourceAssets.push({ ticker, name: resourceNames[ticker], isCompany: false }); return; }
     if (companyTickers.has(ticker)) {
       const comp = companyByTicker[ticker];
       if (!comp) return; // компания недоступна игроку — не показываем нигде
@@ -627,6 +630,7 @@ function computeMarkets() {
   });
 
   const markets = [{ id: 'GLOBAL', name: '🌐 Общий рынок', assets: globalAssets }];
+  if (resourceAssets.length) markets.push({ id: 'RESOURCES', name: '🏭 Ресурсы', assets: resourceAssets });
 
   // У союза своего тикера/токена нет — это просто группа доступа, вкладка
   // показывает компании, вынесенные на его биржу.
@@ -1258,7 +1262,65 @@ function renderCompanies() {
     set('next',   `${fmtRef(pool)} в ${time}`);
     set('mine',   fmtRef(c.supply > 0 ? pool * c.myShares / c.supply : 0));
     renderStock(c, card.querySelector('[data-f=stock]'));
+    renderPlant(c, card);
   }
+}
+
+// Производство (правила — в game/production.js)
+function renderPlant(c, card) {
+  const part = name => card.querySelector(`[data-f=${name}]`);
+  const set  = (name, text) => {
+    part(name).textContent = text || '';
+    part(name).closest('.loan-row')?.classList.toggle('hidden', !text);
+  };
+  const p = c.plant;
+  part('plant').classList.toggle('hidden', !p);
+  if (!p) return;
+  // До постройки показываем, что даст первый уровень
+  const level  = Math.max(1, p.level);
+  const output = p.perHour * level;
+  const inputs = Object.entries(p.inputs).map(([coin, need]) => [coin, need * output]);
+  const profit = tradeUsdForQty(p.resource, 'sell', output) - p.unitCost * output
+    - inputs.reduce((sum, [coin, amount]) => sum + tradeUsdForQty(coin, 'buy', amount), 0);
+  set('pTitle',  `🏭 Производство: ${resourceNames[p.resource] || p.resource}`);
+  set('pState',  !p.level ? 'Не построено' : p.producing ? 'Работает' : 'Остановлено');
+  set('pLevel',  p.level ? `${p.level} из ${p.maxLevel}` : '');
+  set('pOutput', `${fmtAmount(output)} ${p.resource}`);
+  set('pCost',   fmtRef(p.unitCost * output));
+  set('pInputs', inputs.map(([coin, amount]) => `${fmtAmount(amount)} ${coin}`).join(', '));
+  set('pProfit', fmtRef(profit));
+  set('pNext',   p.level && p.producing ? new Date(p.nextAt).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '');
+  set('pLast',   p.lastRun ? `${fmtAmount(p.lastRun.made)} ${p.resource}${p.lastRun.reason ? ` (${p.lastRun.reason})` : ''}` : '');
+
+  part('pOwner').classList.toggle('hidden', c.ownerNation !== myUsername);
+  part('pBuy').classList.toggle('hidden', !inputs.length);
+  fillOptions(part('pBuy').querySelector('select'), inputs.map(([coin]) => [coin, coin]));
+  part('pBuy').querySelector('input').placeholder = inputs.length ? `на сутки: ${fmtAmount(inputs[0][1] * 24)}` : '';
+  part('pBuild').classList.toggle('hidden', p.nextCost === null);
+  part('pBuild').textContent  = p.level ? `Улучшить за ${fmtRef(p.nextCost)}` : `Построить за ${fmtRef(p.nextCost)}`;
+  part('pToggle').classList.toggle('hidden', !p.level);
+  part('pToggle').textContent = p.producing ? 'Остановить' : 'Запустить';
+
+  const run = async (question, path, body) => {
+    part('pError').textContent = '';
+    if (question && !confirm(question)) return false;
+    try {
+      const res = await api('POST', path, { ticker: c.ticker, ...body });
+      if (res.error) { part('pError').textContent = res.error; return false; }
+      await refreshCompanies();
+      return true;
+    } catch (_) { part('pError').textContent = 'Нет связи с сервером'; return false; }
+  };
+  part('pBuild').onclick  = () => run(`Построить уровень ${p.level + 1} за ${fmtRef(p.nextCost)}?\nДеньги уйдут из кассы ${c.ticker}.`, '/api/company/build');
+  part('pToggle').onclick = () => run(p.producing ? 'Остановить производство?\nНачатый час пропадёт.' : '', '/api/company/producing', { on: !p.producing });
+  part('pBuy').onsubmit   = async e => {
+    e.preventDefault();
+    const coin   = part('pBuy').querySelector('select').value;
+    const amount = parseFloat(part('pBuy').querySelector('input').value);
+    if (!(amount > 0)) { part('pError').textContent = 'Укажи количество'; return; }
+    if (await run(`Купить ${fmtAmount(amount)} ${coin} примерно за ${fmtRef(tradeUsdForQty(coin, 'buy', amount))}?\nДеньги уйдут из кассы ${c.ticker}.`, '/api/company/buy', { coin, amount }))
+      part('pBuy').querySelector('input').value = '';
+  };
 }
 
 // Склад: монеты самой компании (см. game/contracts.js). Продаёт их владелец.
@@ -2025,6 +2087,7 @@ async function loadState() {
   if (data.priceImpacts) priceImpacts = data.priceImpacts;
   if (data.marketStats) marketStats = data.marketStats;
   if (Array.isArray(data.companyTickers)) allCompanyTickers = data.companyTickers;
+  if (data.resources) resourceNames = data.resources;
 
   lastPlayers     = data.players;
   lastWallet      = data.wallet;

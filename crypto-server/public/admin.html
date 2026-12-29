@@ -237,6 +237,7 @@
     <button class="side-link" data-section="players"><span class="ic">👥</span> Игроки</button>
     <button class="side-link" data-section="bots"><span class="ic">🤖</span> Боты</button>
     <button class="side-link" data-section="companies"><span class="ic">🏢</span> Компании</button>
+    <button class="side-link" data-section="resources"><span class="ic">🏭</span> Ресурсы</button>
     <button class="side-link" data-section="contracts"><span class="ic">📜</span> Контракты</button>
     <button class="side-link" data-section="unions"><span class="ic">🤝</span> Союзы</button>
     <button class="side-link" data-section="market"><span class="ic">🎛️</span> Контроль рынка</button>
@@ -548,6 +549,48 @@
           </div>
           <div id="companyCostHint" class="lbl-inline" style="margin:8px 0"></div>
           <button class="btn btn-secondary" type="submit" id="createCompanyBtn">🏢 Основать компанию</button>
+        </form>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ═══════════════════ РЕСУРСЫ ═══════════════════ -->
+  <section class="admin-section" id="section-resources" hidden>
+
+    <div class="card">
+      <h2>🏭 Ресурсы и производство</h2>
+      <div class="lbl" style="margin-bottom:14px">
+        Ресурс торгуется как монета. Кто его производит, выбираете вы в разделе «Компании». Владелец строит предприятие на деньги кассы: уровень 1 стоит одну цену постройки, уровень 2 — две, и так до 5. Раз в час товар приходит на склад компании, расходы уходят бирже. Товар берётся из хранилища монеты, потраченное сырьё возвращается в своё хранилище.
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr><th>Ресурс</th><th>Цена</th><th>В хранилище</th><th>Выпуск в час</th><th>Расходы на 1 шт.</th><th>Сырьё на 1 шт.</th><th>Постройка</th><th>Прибыль в час</th><th></th></tr>
+          </thead>
+          <tbody id="resourcesBody"></tbody>
+        </table>
+      </div>
+
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">
+        <div style="font-weight:600;font-size:13px;margin-bottom:10px">➕ Создать или изменить ресурс</div>
+        <div id="resourcePresets" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+        <form id="resourceForm">
+          <div class="create-grid">
+            <label class="fld">Тикер * <input name="ticker" type="text" maxlength="8" placeholder="OIL" required style="text-transform:uppercase"></label>
+            <label class="fld" data-new>Название <input name="name" type="text" maxlength="40" placeholder="Нефть"></label>
+            <label class="fld" data-new>Начальная цена ($) * <input name="price" type="number" min="0.0001" step="any"></label>
+            <label class="fld" data-new>Волатильность (%) <input name="vol" type="number" min="0.5" max="30" step="any" value="2"></label>
+            <label class="fld" data-new>Ликвидность <input name="liquidity" type="number" min="0.05" max="20" step="any" value="0.25"></label>
+            <label class="fld" data-new>Тираж <input name="supply" type="number" min="1" step="any" value="50000"></label>
+            <label class="fld">Выпуск в час на уровень <input name="perHour" type="number" min="0.0001" step="any" required></label>
+            <label class="fld">Расходы на 1 шт. ($) <input name="unitCost" type="number" min="0" step="any" required></label>
+            <label class="fld">Постройка ($) <input name="buildCost" type="number" min="0" step="any" required></label>
+            <label class="fld">Сырьё <select name="input"></select></label>
+            <label class="fld">Сырья на 1 шт. <input name="inputAmount" type="number" min="0" step="any" placeholder="1"></label>
+          </div>
+          <div id="resourceHint" class="lbl-inline" style="margin:8px 0"></div>
+          <button class="btn btn-secondary" type="submit">🏭 Сохранить ресурс</button>
         </form>
       </div>
     </div>

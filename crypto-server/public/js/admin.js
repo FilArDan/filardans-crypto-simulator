@@ -1124,6 +1124,7 @@ function fillPlayerSelect() {
 
 // ── КОМПАНИИ ─────────────────────────────────────────────────────────────────
 let allCompanies = [];
+let allResources = [];
 
 function fillCompanyOwnerSelect() {
   const sel = document.getElementById('newCompanyOwner');
@@ -1183,6 +1184,15 @@ function renderCompanies() {
           <span class="lbl-inline">Изменить кассу ($, минус — изъять):</span>
           <input type="number" class="coin-input" id="company-cash-${c.ticker}" step="any" placeholder="1000" style="width:110px">
           <button class="btn btn-secondary btn-sm" onclick="changeCompanyCash('${c.ticker}')">Применить</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0 10px">
+          <span class="lbl-inline">Производит:</span>
+          <select id="company-resource-${c.ticker}" style="width:140px">
+            <option value="">ничего</option>
+            ${allResources.map(r => `<option value="${r.ticker}" ${c.plant?.resource === r.ticker ? 'selected' : ''}>${escapeAttr(r.name)}</option>`).join('')}
+          </select>
+          <button class="btn btn-secondary btn-sm" onclick="setCompanyResource('${c.ticker}')">Назначить</button>
+          ${c.plant ? `<span class="lbl-inline">уровень ${c.plant.level}</span>` : ''}
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0 10px">
           <span class="lbl-inline">Иконка (URL):</span>
@@ -1350,7 +1360,115 @@ function fillContractCoins() {
   });
 })();
 
-socket.on('contractsUpdate', () => { loadContracts(); loadCompaniesData(); });
+socket.on('contractsUpdate', async () => { loadContracts(); await loadResources(); loadCompaniesData(); });
+
+// ── РЕСУРСЫ (правила — в game/production.js) ──────────────────────────────────
+const RESOURCE_PRESETS = {
+  'Нефть':          { ticker: 'OIL',  price: 80,   vol: 2,   liquidity: 0.25, supply: 50000,  perHour: 20,  unitCost: 50,   buildCost: 15000, input: '', inputAmount: '' },
+  'Полупроводники': { ticker: 'CHIP', price: 400,  vol: 3,   liquidity: 0.25, supply: 20000,  perHour: 10,  unitCost: 220,  buildCost: 40000, input: 'OIL', inputAmount: 1 },
+  'Золото':         { ticker: 'GOLD', price: 2000, vol: 0.7, liquidity: 0.25, supply: 5000,   perHour: 1,   unitCost: 1400, buildCost: 20000, input: '', inputAmount: '' },
+  'Древесина':      { ticker: 'WOOD', price: 15,   vol: 1.5, liquidity: 0.25, supply: 200000, perHour: 80,  unitCost: 10,   buildCost: 8000,  input: '', inputAmount: '' },
+};
+
+async function loadResources() {
+  const list = await api('GET', '/api/admin/resources');
+  if (!Array.isArray(list)) return;
+  allResources = list;
+  document.getElementById('resourcesBody').innerHTML = list.map(r => `<tr>
+    <td><strong>${r.ticker}</strong><div class="lbl-inline">${escapeAttr(r.name)}</div></td>
+    <td>$${fmt(prices[r.ticker], priceDec(r.ticker))}</td>
+    <td>${fmt(r.vault, 0)}</td>
+    <td>${fmt(r.perHour)}</td>
+    <td>$${fmt(r.unitCost)}</td>
+    <td>${Object.entries(r.inputs).map(([coin, need]) => `${fmt(need)} ${coin}`).join(', ') || '—'}</td>
+    <td>$${fmt(r.buildCost)}</td>
+    <td>$${fmt(resourceProfit(r))}</td>
+    <td><button class="btn btn-secondary btn-sm" onclick="editResource('${r.ticker}')">Изменить</button></td>
+  </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;color:var(--mu);padding:16px">Ресурсов пока нет. Выберите готовый ниже или задайте свой.</td></tr>`;
+}
+
+// Грубая оценка для первого уровня: без спреда, комиссии и движения цены
+function resourceProfit(r, price = prices[r.ticker] || 0) {
+  const inputs = Object.entries(r.inputs).reduce((sum, [coin, need]) => sum + need * (prices[coin] || 0), 0);
+  return r.perHour * (price - r.unitCost - inputs);
+}
+
+function fillResourceForm(values) {
+  const field = document.getElementById('resourceForm').elements;
+  for (const [name, value] of Object.entries(values)) if (field[name]) field[name].value = value ?? '';
+  updateResourceForm();
+}
+
+function editResource(ticker) {
+  const r = allResources.find(x => x.ticker === ticker);
+  const [input = '', inputAmount = ''] = Object.entries(r.inputs)[0] || [];
+  fillResourceForm({ ticker, perHour: r.perHour, unitCost: r.unitCost, buildCost: r.buildCost, input, inputAmount });
+  document.getElementById('resourceForm').scrollIntoView({ block: 'center' });
+}
+
+function fillResourceInputs() {
+  const select = document.getElementById('resourceForm').elements.input;
+  const old    = select.value;
+  const shares = new Set(allCompanies.map(c => c.ticker));
+  select.replaceChildren(new Option('не нужно', ''), ...COINS.filter(c => !shares.has(c)).map(c => new Option(c, c)));
+  select.value = old;
+  if (select.selectedIndex < 0) select.value = '';
+}
+
+function updateResourceForm() {
+  const form   = document.getElementById('resourceForm');
+  const field  = form.elements;
+  const ticker = field.ticker.value.trim().toUpperCase();
+  const exists = COINS.includes(ticker);
+  // У существующей монеты цена и тираж правятся в «Контроле рынка»
+  form.querySelectorAll('[data-new]').forEach(el => { el.hidden = exists; });
+  const num = name => parseFloat(field[name].value) || 0;
+  const price  = exists ? prices[ticker] : num('price');
+  const inputs = field.input.value ? { [field.input.value]: num('inputAmount') } : {};
+  const profit = resourceProfit({ perHour: num('perHour'), unitCost: num('unitCost'), inputs }, price);
+  const emptyVault = exists && !(coinMeta[ticker]?.vaultRemaining > 0);
+  document.getElementById('resourceHint').textContent = emptyVault
+    ? `Хранилище ${ticker} пусто, производить будет не из чего. Сначала отзовите часть монет с биржи в «Контроле рынка».`
+    : !(num('perHour') > 0 && price > 0) ? ''
+    : profit > 0 ? `Прибыль первого уровня около $${fmt(profit)} в час, постройка окупится за ${fmt(num('buildCost') / profit, 0)} ч.`
+    : `Производство убыточно: около $${fmt(profit)} в час.`;
+}
+
+(function initResourceForm() {
+  const form = document.getElementById('resourceForm');
+  document.getElementById('resourcePresets').append(...Object.entries(RESOURCE_PRESETS).map(([name, preset]) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary btn-sm';
+    btn.textContent = name;
+    btn.addEventListener('click', () => {
+      if (preset.input && !COINS.includes(preset.input)) { alert(`Сначала создайте ресурс ${preset.input}: он нужен как сырьё.`); return; }
+      fillResourceForm({ name, ...preset });
+    });
+    return btn;
+  }));
+  form.addEventListener('input', updateResourceForm);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(form));
+    body.vol = parseFloat(body.vol) / 100;
+    const res = await api('POST', '/api/admin/resource/save', body);
+    if (res.error) { alert(res.error); return; }
+    form.reset();
+    updateResourceForm();
+    await loadAdminData();
+  });
+})();
+
+async function setCompanyResource(ticker) {
+  const resource = document.getElementById(`company-resource-${ticker}`).value;
+  const plant    = allCompanies.find(c => c.ticker === ticker)?.plant;
+  if (plant?.level > 0 && plant.resource !== resource && !confirm(`Сменить производство ${ticker}?\nПостроенное предприятие уровня ${plant.level} пропадёт.`)) return;
+  const res = await api('POST', '/api/admin/company/resource', { ticker, resource });
+  if (res.error) { alert(res.error); return; }
+  document.getElementById('companiesBody').dataset.dirty = '';
+  await loadCompaniesData();
+}
 
 // ── AMM (альтернативный рынок) ────────────────────────────────────────────────
 let ammPools = [];
@@ -1641,8 +1759,10 @@ async function loadAdminData() {
   fillUnionBotMembersSelect();
   await loadRestrictionsData();
   await loadUnionsData();
+  await loadResources();
   await loadCompaniesData();
   fillContractCoins();
+  fillResourceInputs();
   await loadContracts();
   await loadAmmData();
   renderPlayers();

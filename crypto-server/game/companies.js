@@ -147,6 +147,7 @@ async function listCompanies(prices, username) {
       supply:         docByTicker[c.ticker]?.supply || 0,
       cash:           c.cash || 0,
       held:           Object.fromEntries(Object.entries(c.held || {}).filter(([, amount]) => amount > 0)),
+      plant:          c.resource ? require('./production').describePlant(c, docByTicker[c.resource]) : null,
       dividendRate:   DIVIDEND_RATE,
       nextDividendAt: (c.lastDividendAt || c.createdAt || 0) + DIVIDEND_PERIOD_MS,
       price,

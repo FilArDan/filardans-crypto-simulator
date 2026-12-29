@@ -1375,7 +1375,61 @@ function fillContractCoins() {
   });
 })();
 
-socket.on('contractsUpdate', async () => { loadContracts(); await loadResources(); loadCompaniesData(); });
+socket.on('contractsUpdate', async () => { loadContracts(); loadFounding(); await loadResources(); loadCompaniesData(); });
+
+// ── ЗАЯВКИ НА КОМПАНИИ (правила — в game/founding.js) ─────────────────────────
+async function loadFounding() {
+  const res = await api('GET', '/api/admin/founding');
+  if (res.error) return;
+  const { settings, applications } = res;
+  const badge = document.getElementById('foundingBadge');
+  badge.hidden = !applications.length;
+  badge.textContent = applications.length;
+  document.getElementById('applicationsBody').innerHTML = applications.map(a => {
+    const poor = a.usd < a.amount + a.fee;
+    const icon = a.icon ? `<img src="${escapeAttr(a.icon)}" class="coin-icon" onerror="this.style.display='none'">` : '';
+    return `<tr>
+      <td>${escapeAttr(a.username)}<div class="lbl-inline"${poor ? ' style="color:var(--dan)"' : ''}>на счету $${fmt(a.usd)}</div></td>
+      <td><span style="display:flex;align-items:center;gap:8px">${icon}<span><strong>${escapeAttr(a.ticker)}</strong><div class="lbl-inline">${escapeAttr(a.name)}</div></span></span></td>
+      <td>${escapeAttr(a.resource) || '—'}</td>
+      <td>${a.visibility === 'public' ? 'открытая' : 'закрытая'}</td>
+      <td>$${fmt(a.amount)}</td>
+      <td>$${fmt(a.fee)}</td>
+      <td><button class="btn btn-secondary btn-sm" onclick="approveApplication('${a.id}')">Одобрить</button>
+        <button class="btn btn-dan btn-sm" onclick="rejectApplication('${a.id}')">Отклонить</button></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--mu);padding:16px">Новых заявок нет</td></tr>';
+  // Не стираем то, что админ сейчас вводит
+  const form = document.getElementById('foundingSettings');
+  if (form.dataset.dirty) return;
+  form.elements.enabled.value = settings.enabled ? '1' : '';
+  for (const key of ['fee', 'min', 'max']) form.elements[key].value = settings[key];
+}
+
+async function approveApplication(id) {
+  const res = await api('POST', '/api/admin/founding/approve', { id });
+  if (res.error) { alert(res.error); return; }
+  await loadAdminData();
+}
+
+async function rejectApplication(id) {
+  const reason = prompt('Причина отказа, её увидит игрок (можно оставить пустой)');
+  if (reason === null) return;
+  const res = await api('POST', '/api/admin/founding/reject', { id, reason });
+  if (res.error) alert(res.error);
+}
+
+(function initFoundingSettings() {
+  const form = document.getElementById('foundingSettings');
+  form.addEventListener('input', () => { form.dataset.dirty = '1'; });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const res = await api('POST', '/api/admin/founding/settings', Object.fromEntries(new FormData(form)));
+    if (res.error) { alert(res.error); return; }
+    delete form.dataset.dirty;
+    await loadFounding();
+  });
+})();
 
 // ── РЕСУРСЫ (правила — в game/production.js) ──────────────────────────────────
 async function loadResources() {
@@ -1846,6 +1900,7 @@ async function loadAdminData() {
   fillContractCoins();
   fillResourceInputs();
   await loadContracts();
+  await loadFounding();
   await loadAmmData();
   renderPlayers();
   renderLoans();

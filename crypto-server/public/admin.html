@@ -236,7 +236,7 @@
     <button class="side-link" data-section="overview"><span class="ic">📊</span> Обзор</button>
     <button class="side-link" data-section="players"><span class="ic">👥</span> Игроки</button>
     <button class="side-link" data-section="bots"><span class="ic">🤖</span> Боты</button>
-    <button class="side-link" data-section="companies"><span class="ic">🏢</span> Компании</button>
+    <button class="side-link" data-section="companies"><span class="ic">🏢</span> Компании <span id="foundingBadge" class="tag-custom" hidden></span></button>
     <button class="side-link" data-section="resources"><span class="ic">🏭</span> Ресурсы</button>
     <button class="side-link" data-section="contracts"><span class="ic">📜</span> Контракты</button>
     <button class="side-link" data-section="unions"><span class="ic">🤝</span> Союзы</button>
@@ -490,6 +490,26 @@
 
   <!-- ═══════════════════ КОМПАНИИ ═══════════════════ -->
   <section class="admin-section" id="section-companies" hidden>
+
+    <div class="card">
+      <h2>📨 Заявки игроков</h2>
+      <div class="lbl" style="margin-bottom:14px">
+        Игрок просит создать компанию, деньги спишутся после вашего одобрения: вложение — в кассу, сбор — бирже. Игроку достаётся половина акций, 7 дней их нельзя продать, потом каждый день освобождается десятая часть. У игрока может быть только одна компания.
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Игрок</th><th>Компания</th><th>Производит</th><th>Доступ</th><th>Вложит</th><th>Сбор</th><th></th></tr></thead>
+          <tbody id="applicationsBody"></tbody>
+        </table>
+      </div>
+      <form id="foundingSettings" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:14px">
+        <label class="fld" style="margin:0">Принимать заявки<select name="enabled" style="width:110px"><option value="1">Да</option><option value="">Нет</option></select></label>
+        <label class="fld" style="margin:0">Сбор ($)<input name="fee" type="number" min="0" step="any" required style="width:130px"></label>
+        <label class="fld" style="margin:0">Вложить не меньше ($)<input name="min" type="number" min="100" step="any" required style="width:150px"></label>
+        <label class="fld" style="margin:0">Вложить не больше ($)<input name="max" type="number" min="100" step="any" required style="width:150px"></label>
+        <button class="btn btn-secondary btn-sm" type="submit">Сохранить</button>
+      </form>
+    </div>
 
     <div class="card">
       <h2>🏢 Компании</h2>

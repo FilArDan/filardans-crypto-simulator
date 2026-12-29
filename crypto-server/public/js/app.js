@@ -1258,6 +1258,9 @@ function renderCompanies() {
     set('cash',   fmtRef(c.cash));
     set('owner',  c.ownerNation);
     set('shares', `${fmt(c.myShares, 2)} из ${fmt(c.supply, 0)}`);
+    const lockText = c.lock?.shares > 0 ? `${fmt(c.lock.shares, 0)}, часть освободится ${new Date(c.lock.nextAt).toLocaleDateString(LOCALE)}` : '';
+    set('lock', lockText);
+    card.querySelector('[data-f=lock]').closest('.loan-row').classList.toggle('hidden', !lockText);
     set('next',   `${fmtRef(pool)} в ${time}`);
     set('mine',   fmtRef(c.supply > 0 ? pool * c.myShares / c.supply : 0));
     renderStock(c, card.querySelector('[data-f=stock]'));
@@ -1359,6 +1362,7 @@ function fmtAmount(n) { return Number(n || 0).toLocaleString(LOCALE, { maximumFr
 function fmtGoods(n, coin) { return [fmtAmount(n), resources[coin]?.unit, coin].filter(Boolean).join(' '); }
 
 async function refreshCompanies() {
+  loadFounding().catch(() => {});
   const [companies, contracts] = await Promise.all([api('GET', '/api/companies'), api('GET', '/api/contracts')]);
   if (Array.isArray(companies)) { lastCompanies = companies; renderCompanies(); }
   if (Array.isArray(contracts)) { lastContracts = contracts; renderContracts(); }
@@ -1367,6 +1371,58 @@ async function refreshCompanies() {
 setInterval(() => {
   if (!document.getElementById('companiesView').classList.contains('hidden')) refreshCompanies().catch(() => {});
 }, 30_000);
+
+// ── СВОЯ КОМПАНИЯ: заявка (правила — в game/founding.js) ─────────────────────
+let founding = null;
+
+async function loadFounding() {
+  const res = await api('GET', '/api/founding');
+  if (res.error) return;
+  founding = res;
+  const a = res.application, pending = a?.status === 'pending';
+  const show = (id, on) => document.getElementById(id).classList.toggle('hidden', !on);
+  show('foundingCard',   pending || (res.enabled && !res.ownsCompany));
+  show('foundingCancel', pending);
+  show('foundingForm',   !pending);
+  document.getElementById('foundingStatus').textContent =
+    pending ? `Заявка на компанию «${a.name}» (${a.ticker}) на рассмотрении. После одобрения спишется ${fmtRef(a.amount + a.fee)}.`
+    : a ? `Заявка на компанию «${a.name}» (${a.ticker}) отклонена${a.reason ? `. Причина: ${a.reason}` : '.'}` : '';
+  const field = document.getElementById('foundingForm').elements;
+  fillOptions(field.resource, [
+    ['', 'Выберите'],
+    ...res.resources.map(r => [r.ticker, `${r.name} — завод ${fmtRef(r.buildCost)}`]),
+    ['-', 'Пока ничего'],
+  ]);
+  field.amount.min = res.min;
+  field.amount.max = res.max;
+  field.amount.placeholder = res.min;
+  updateFoundingHint();
+}
+
+function updateFoundingHint() {
+  if (!founding) return;
+  const amount  = parseFloat(document.getElementById('foundingForm').elements.amount.value) || 0;
+  const mine    = founding.totalShares * founding.founderPct / 100;
+  document.getElementById('foundingHint').textContent = amount > 0
+    ? `Спишется ${fmtRef(amount + founding.fee)}, из них ${fmtRef(founding.fee)} — сбор биржи. Вы получите ${fmt(mine, 0)} акций по ${fmtRef(amount / mine, 4)}.`
+    : `Вложить можно от ${fmtRef(founding.min)} до ${fmtRef(founding.max)}, сбор биржи ${fmtRef(founding.fee)}.`;
+}
+
+document.getElementById('foundingForm').addEventListener('input', updateFoundingHint);
+document.getElementById('foundingForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target, err = document.getElementById('foundingError');
+  err.textContent = '';
+  const res = await api('POST', '/api/founding/apply', Object.fromEntries(new FormData(form)));
+  if (res.error) { err.textContent = res.error; return; }
+  form.reset();
+  await loadFounding();
+});
+document.getElementById('foundingCancel').addEventListener('click', async () => {
+  if (!confirm('Отозвать заявку?')) return;
+  await api('POST', '/api/founding/cancel');
+  await loadFounding();
+});
 
 async function depositToCompany(ticker, card) {
   const err    = card.querySelector('[data-f=error]');

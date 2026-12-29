@@ -13,7 +13,7 @@
  *  • Исполнение всегда по цене не хуже лимита: разница возвращается игроку.
  */
 const { db, getAllCoins, DEFAULT_SPREAD } = require('../db');
-const { shareTradeFee } = require('./companies');
+const { shareTradeFee, assertCanSell } = require('./companies');
 const { impactFactor, cleanPrice, quoteTrade, amountForProceeds, amountToPrice } = require('./pricing');
 
 const TRADE_FEE       = 0.004;   // 0.4% комиссия (синхронизировано с routes/game.js)
@@ -316,6 +316,7 @@ async function placeOrder({ username, coin, side, price, amount }, io) {
   } else {
     if ((wallet[coin] || 0) < qty)
       return { error: `Недостаточно ${coin} для резерва (есть ${(wallet[coin] || 0).toFixed(6)})` };
+    try { await assertCanSell(wallet, coin, qty); } catch (e) { return { error: e.message }; }
     await db.wallets.update({ username }, { $inc: { [coin]: -qty } });
     doc.lockedCoin = qty;
   }

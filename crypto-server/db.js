@@ -108,7 +108,7 @@ let mongoClient = null;
 const COLLECTION_NAMES = [
   'users', 'wallets', 'loans', 'events', 'prices', 'customCoins', 'bots',
   'priceHistory', 'orders', 'companies', 'currencies', 'unions', 'tradeRestrictions',
-  'settings', 'ammPools', 'ammPriceHistory', 'invites', 'contracts',
+  'settings', 'ammPools', 'ammPriceHistory', 'invites', 'contracts', 'companyApplications',
 ];
 
 const DEFAULT_BOTS = [

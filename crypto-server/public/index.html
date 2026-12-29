@@ -301,12 +301,36 @@
       <div id="companiesEmpty" class="lbl-inline hidden" style="margin-top:10px">Доступных вам компаний пока нет.</div>
     </div>
     <div id="companiesList" class="g2 section-gap"></div>
+
+    <div id="foundingCard" class="card section-gap hidden">
+      <h2>🏢 Основать свою компанию</h2>
+      <div id="foundingStatus" style="font-size:13px"></div>
+      <button type="button" class="btn btn-secondary btn-sm hidden" id="foundingCancel" style="margin-top:10px">Отозвать заявку</button>
+      <form id="foundingForm" class="hidden" style="margin-top:10px">
+        <div class="muted" style="font-size:12px;margin-bottom:10px">
+          Заявку рассматривает администратор, деньги спишутся только после одобрения. Вложенное идёт в кассу компании, половина акций достаётся вам, половина поступает на биржу.
+          Свои акции нельзя продавать 7 дней, потом каждый день становится доступна десятая часть. Цена акций следует за имуществом компании: кассой, заводом и складом.
+        </div>
+        <div class="g2">
+          <label class="fld">Название<input name="name" type="text" minlength="3" maxlength="40" required></label>
+          <label class="fld">Тикер<input name="ticker" type="text" minlength="2" maxlength="8" required style="text-transform:uppercase"></label>
+          <label class="fld">Что производить<select name="resource" required></select></label>
+          <label class="fld">Кто может покупать акции<select name="visibility"><option value="public">Все игроки и боты</option><option value="private">Только я и мои союзы</option></select></label>
+          <label class="fld">Вложить в кассу (USC)<input name="amount" type="number" step="any" required></label>
+          <label class="fld">Иконка, ссылка (необязательно)<input name="icon" type="url" maxlength="500" placeholder="https://.../logo.png"></label>
+        </div>
+        <div id="foundingHint" class="lbl-inline" style="margin:10px 0"></div>
+        <button type="submit" class="btn btn-primary btn-sm">Отправить заявку</button>
+        <div id="foundingError" class="err-msg"></div>
+      </form>
+    </div>
     <template id="companyTpl">
       <div class="card">
         <h2 data-f="title"></h2>
         <div class="loan-row"><span class="lbl-inline">В кассе</span><span data-f="cash" style="font-weight:700"></span></div>
         <div class="loan-row"><span class="lbl-inline">Владелец</span><span data-f="owner"></span></div>
         <div class="loan-row"><span class="lbl-inline">Ваши акции</span><span data-f="shares"></span></div>
+        <div class="loan-row"><span class="lbl-inline">Заморожено как доля основателя</span><span data-f="lock"></span></div>
         <div class="loan-row"><span class="lbl-inline">Следующие дивиденды</span><span data-f="next"></span></div>
         <div class="loan-row"><span class="lbl-inline">Из них вам</span><span data-f="mine"></span></div>
         <div data-f="stock"></div>

@@ -111,8 +111,8 @@ async function assignResource(ticker, rawResource) {
   if (resource === (company.resource || '')) return company;
   if (resource && !(await db.prices.findOne({ coin: resource }))?.production) throw new Error('Такого ресурса нет');
   // Старое предприятие под другой ресурс не переделать
-  if (resource) await db.companies.update({ ticker: company.ticker }, { $set: { resource, level: 0, producing: false }, $unset: { lastRun: '' } });
-  else await db.companies.update({ ticker: company.ticker }, { $unset: { resource: '', level: '', producing: '', lastRun: '', lastProductionAt: '' } });
+  if (resource) await db.companies.update({ ticker: company.ticker }, { $set: { resource, level: 0, producing: false, plantSpent: 0 }, $unset: { lastRun: '' } });
+  else await db.companies.update({ ticker: company.ticker }, { $unset: { resource: '', level: '', producing: '', lastRun: '', lastProductionAt: '', plantSpent: '' } });
   return db.companies.findOne({ ticker: company.ticker });
 }
 
@@ -137,7 +137,7 @@ async function buildLevel(username, ticker) {
   if (cost === null) throw new Error('Это максимальный уровень');
   if ((company.cash || 0) < cost) throw new Error(`В кассе $${(company.cash || 0).toFixed(2)}, а стройка стоит $${cost.toFixed(2)}`);
   await db.companies.update({ ticker: company.ticker }, {
-    $inc: { cash: -cost },
+    $inc: { cash: -cost, plantSpent: cost },
     $set: { level: level + 1, ...(level === 0 ? { producing: true, lastProductionAt: Date.now() } : {}) },
   });
   await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: cost } });
@@ -215,7 +215,7 @@ async function processProduction(io) {
 
 // ── Монета удаляется: предприятия закрываются, рецепты теряют это сырьё ──────
 async function releaseCoin(coin) {
-  await db.companies.update({ resource: coin }, { $unset: { resource: '', level: '', producing: '', lastRun: '', lastProductionAt: '' } }, { multi: true });
+  await db.companies.update({ resource: coin }, { $unset: { resource: '', level: '', producing: '', lastRun: '', lastProductionAt: '', plantSpent: '' } }, { multi: true });
   await db.prices.update({ [`production.inputs.${coin}`]: { $exists: true } }, { $unset: { [`production.inputs.${coin}`]: '' } }, { multi: true });
 }
 

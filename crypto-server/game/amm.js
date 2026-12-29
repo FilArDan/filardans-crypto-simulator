@@ -12,6 +12,7 @@
  */
 
 const { db, getAllCoins } = require('../db');
+const { assertCanSell } = require('./companies');
 
 const AMM_FEE = 0.003; // 0.3% — комиссия остаётся в резервах пула, наращивая стоимость LP-долей
 
@@ -146,6 +147,7 @@ async function addLiquidity(username, ticker, usdAmt, coinAmtForInitial) {
 
   if ((wallet.usd || 0) < usdAmt) throw new Error('Недостаточно USC');
   if ((wallet[ticker] || 0) < coinAmt) throw new Error(`Недостаточно ${ticker}`);
+  await assertCanSell(wallet, ticker, coinAmt);
 
   // lpShares правится через read-modify-write целиком объектом (а не
   // dotted-path $inc по ключу username), т.к. username — свободный текст,
@@ -228,6 +230,7 @@ async function swap(username, ticker, action, amount) {
   if (action === 'sell') {
     // amount — сколько монеты продаём, получаем USC
     if ((wallet[ticker] || 0) < amount) throw new Error(`Недостаточно ${ticker}`);
+    await assertCanSell(wallet, ticker, amount);
     const usdOut = swapOut(pool.reserveCoin, pool.reserveUsd, amount);
     if (usdOut >= pool.reserveUsd) throw new Error('Слишком крупная сделка для этого пула');
     const newReserveCoin = pool.reserveCoin + amount;

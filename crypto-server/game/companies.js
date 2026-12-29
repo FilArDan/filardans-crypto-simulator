@@ -14,7 +14,8 @@
 const { db, getAllCoins, clearHoldings, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
 
 const DIVIDEND_RATE       = 0.01;       // доля кассы, которая уходит на дивиденды за раз
-const DIVIDEND_PERIOD_MS  = 3_600_000;  // раз в час
+const HOUR_MS             = 3_600_000;
+const DIVIDEND_PERIOD_MS  = HOUR_MS;    // раз в час
 const COMPANY_FEE_SHARE   = 0.5;        // часть биржевой комиссии, которую получает компания
 const SUBSIDY_MIN_RESERVE = 500_000;    // ниже этого остатка биржа компаниям не платит
 
@@ -149,10 +150,57 @@ async function listCompanies(prices, username) {
       plant:          c.resource ? require('./production').describePlant(c, docByTicker[c.resource]) : null,
       dividendRate:   DIVIDEND_RATE,
       nextDividendAt: (c.lastDividendAt || c.createdAt || 0) + DIVIDEND_PERIOD_MS,
+      lock:           c.founder && c.founder.username === username ? founderLock(c) : null,
       price,
       myShares:       wallet ? (wallet[c.ticker] || 0) : 0,
     };
   });
+}
+
+// ── Доля основателя (компании по заявкам игроков, game/founding.js) ───────────
+// Первую неделю доля заморожена целиком, потом каждый день освобождается 10%.
+const DAY_MS = 24 * HOUR_MS;
+const LOCK_DAYS = 7;
+const RELEASE_PER_DAY = 0.1;
+
+function founderLock(company, now = Date.now()) {
+  if (!company?.founder) return { shares: 0, nextAt: null };
+  const { shares, since } = company.founder;
+  const days     = Math.floor((now - since) / DAY_MS);
+  const released = days < LOCK_DAYS ? 0 : Math.min(1, (days - LOCK_DAYS + 1) * RELEASE_PER_DAY);
+  if (released >= 1) return { shares: 0, nextAt: null };
+  return { shares: Math.round(shares * (1 - released)), nextAt: since + Math.max(LOCK_DAYS, days + 1) * DAY_MS };
+}
+
+// Проверка перед любой продажей акций: рынок, лимитный ордер, DEX
+async function assertCanSell(wallet, ticker, amount) {
+  const company = await db.companies.findOne({ ticker, 'founder.username': wallet.username });
+  const { shares } = founderLock(company);
+  const free = Math.max(0, (wallet[ticker] || 0) - shares);
+  if (shares > 0 && amount > free + 1e-9)
+    throw new Error(`Доля основателя заморожена: сейчас можно продать ${Number(free.toFixed(4))} ${ticker}`);
+}
+
+// Кошелёк без замороженных акций: под них кредит не выдают
+async function withoutLockedShares(wallet) {
+  const result = { ...wallet };
+  for (const c of await db.companies.find({ 'founder.username': wallet.username }))
+    result[c.ticker] = Math.max(0, (result[c.ticker] || 0) - founderLock(c).shares);
+  return result;
+}
+
+// Базовая цена таких акций следует за имуществом компании: касса, завод и склад.
+// Иначе основатель забрал бы кассу дивидендами, а потом продал бы бирже акции
+// пустой компании по старой цене. При основании она равна цене из заявки.
+async function updateBookPrice(company) {
+  const docs   = await db.prices.find({ coin: { $in: [company.ticker, ...Object.keys(company.held || {})] } });
+  const byCoin = Object.fromEntries(docs.map(d => [d.coin, d]));
+  const doc    = byCoin[company.ticker];
+  if (!(doc?.supply > 0)) return;
+  const stock = Object.entries(company.held || {}).reduce((sum, [coin, amount]) => sum + amount * (byCoin[coin]?.price || 0), 0);
+  const value = (company.cash || 0) + (company.plantSpent || 0) + stock;
+  const basePrice = Math.max(0.0001, value / (doc.supply * company.statePct / 100));
+  await db.prices.update({ coin: company.ticker }, { $set: { basePrice } });
 }
 
 async function getCompanySupply(ticker) {
@@ -245,6 +293,8 @@ async function processCompanies(io) {
     if (company.revenuePerTick > 0)
       await payFromExchange(company.ticker, company.revenuePerTick, SUBSIDY_MIN_RESERVE);
 
+    if (company.founder) await updateBookPrice(company);
+
     // Пока игра на паузе, тиков нет: пропущенные часы не навёрстываются
     const now = Date.now();
     if (now - (company.lastDividendAt || company.createdAt || 0) < DIVIDEND_PERIOD_MS) continue;
@@ -295,4 +345,7 @@ module.exports = {
   shareTradeFee,
   processCompanies,
   closeCompany,
+  founderLock,
+  assertCanSell,
+  withoutLockedShares,
 };

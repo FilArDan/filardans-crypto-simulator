@@ -11,6 +11,7 @@ const {
 const {
   createCompany, updateCompany, listCompanies,
   depositToCompany, adjustCompanyCash, shareTradeFee, closeCompany,
+  assertCanSell, withoutLockedShares,
 } = require('../game/companies');
 const contracts = require('../game/contracts');
 const production = require('../game/production');
@@ -25,6 +26,7 @@ const amm = require('../game/amm');
 const { quoteTrade, impactFactor } = require('../game/pricing');
 const { withMoneyLock } = require('../game/lock');
 const registration = require('../game/registration');
+const founding = require('../game/founding');
 
 const TRADE_FEE = 0.004;   // 0.4% комиссия
 // Спред теперь по-активно (db.prices[coin].spread, дефолт — DEFAULT_SPREAD из db.js)
@@ -318,6 +320,7 @@ router.post('/trade', auth, async (req, res) => {
       const proceeds  = baseValue - feeAmount;
 
       if ((wallet[coin] || 0) < amount) return res.json({ error: `Недостаточно ${coin}` });
+      try { await assertCanSell(wallet, coin, amount); } catch (e) { return res.json({ error: e.message }); }
 
       // Проверяем резерв USD у биржи — без этого казна может уйти в минус
       const exchangeUsd = exchangeWallet ? (exchangeWallet.usd || 0) : 0;
@@ -427,7 +430,7 @@ router.get('/loan/info', auth, async (req, res) => {
     const wallet  = await db.wallets.findOne({ username: req.session.username });
     const prices  = await getAllPrices();
     const coins   = await getAllCoins();
-    const portVal = portfolioValue(wallet, prices, coins);
+    const portVal = portfolioValue(await withoutLockedShares(wallet), prices, coins);
     const maxLoan = Math.floor(portVal * MAX_LOAN_RATIO);
     const loan    = await db.loans.findOne({ username: req.session.username, paid: { $ne: true } });
     const marginRatio = loan ? computeMarginRatio(wallet, prices, coins, loan.due) : 0;
@@ -445,7 +448,7 @@ router.post('/loan', auth, async (req, res) => {
     const wallet  = await db.wallets.findOne({ username: req.session.username });
     const prices  = await getAllPrices();
     const coins   = await getAllCoins();
-    const portVal = portfolioValue(wallet, prices, coins);
+    const portVal = portfolioValue(await withoutLockedShares(wallet), prices, coins);
     const maxLoan = Math.floor(portVal * MAX_LOAN_RATIO);
     if (num > maxLoan) return res.json({ error: `Максимум $${maxLoan.toLocaleString('ru')} (${MAX_LOAN_RATIO}× портфель $${portVal.toFixed(0)})` });
     const exchangeWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
@@ -702,6 +705,7 @@ router.delete('/admin/player/:username', auth, adminOnly, async (req, res) => {
     await db.users.remove({ username }, {});
     await db.wallets.remove({ username }, {});
     await db.loans.remove({ username }, { multi: true });
+    await db.companyApplications.remove({ username }, { multi: true });
     const ev = { ts: Date.now(), text: `Админ удалил аккаунт: ${username}` };
     await db.events.insert(ev);
     req.app.get('io').emit('newEvent', ev);
@@ -1306,6 +1310,28 @@ router.post('/company/sell', auth, contractRoute(async (req, io) => {
   io.emit('priceUpdate', await getAllPrices());
   return `${String(ticker).toUpperCase()} сбыла со склада ${Number(sold.amount.toFixed(4))} ${String(coin).toUpperCase()} за $${sold.proceeds.toFixed(2)}`;
 }));
+
+// ── ЗАЯВКИ НА СОЗДАНИЕ КОМПАНИИ (game/founding.js) ────────────────────────────
+router.get('/founding', auth, async (req, res) => {
+  try { res.json(await founding.playerInfo(req.session.username)); }
+  catch(e) { res.status(500).json({ error: e.message }); }
+});
+router.post('/founding/apply',  auth, contractRoute(async req => { await founding.apply(req.session.username, req.body); }));
+router.post('/founding/cancel', auth, contractRoute(async req => { await founding.cancel(req.session.username); }));
+
+router.get('/admin/founding', auth, adminOnly, async (req, res) => {
+  try { res.json({ settings: await founding.getSettings(), applications: await founding.listPending() }); }
+  catch(e) { res.status(500).json({ error: e.message }); }
+});
+router.post('/admin/founding/settings', auth, adminOnly, contractRoute(async req => { await founding.setSettings(req.body); }));
+router.post('/admin/founding/reject',   auth, adminOnly, contractRoute(async req => { await founding.reject(req.body.id, req.body.reason); }));
+router.post('/admin/founding/approve',  auth, adminOnly, contractRoute(async (req, io) => {
+  const a = await founding.approve(req.body.id);
+  io.emit('priceUpdate', await getAllPrices());
+  io.emit('coinsUpdated', { coins: await getAllCoins() });
+  await emitPlayersUpdate(io);
+  return `${a.username} основал компанию «${a.name}» (${a.ticker})`;
+}, '🏢'));
 
 // ── РЕСУРСЫ И ПРОИЗВОДСТВО (game/production.js) ───────────────────────────────
 router.get('/admin/resources', auth, adminOnly, async (req, res) => {

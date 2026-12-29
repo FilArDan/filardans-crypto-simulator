@@ -497,6 +497,10 @@ async function deleteCoin(ticker) {
     ? `\n\n⚠️ Это базовая монета. После удаления её можно восстановить через форму создания (тикер ${ticker}).`
     : '';
   if (!confirm(`Удалить монету ${ticker}?\n\nИгрокам будут возвращены USD по текущей цене.${warn}`)) return;
+  await removeCoin(ticker);
+}
+
+async function removeCoin(ticker) {
   const r = await fetch(`/api/admin/coin/${encodeURIComponent(ticker)}`, { method: 'DELETE' });
   const data = await r.json();
   if (data.error) { alert(data.error); return; }
@@ -1383,7 +1387,8 @@ async function loadResources() {
     <td>${Object.entries(r.inputs).map(([coin, need]) => [fmt(need), escapeAttr(list.find(x => x.ticker === coin)?.unit || ''), coin].filter(Boolean).join(' ')).join(', ') || '—'}</td>
     <td>$${fmt(r.buildCost)}</td>
     <td>$${fmt(resourceProfit(r))}</td>
-    <td><button class="btn btn-secondary btn-sm" onclick="editResource('${r.ticker}')">Изменить</button></td>
+    <td><button class="btn btn-secondary btn-sm" onclick="editResource('${r.ticker}')">Изменить</button>
+      <button class="btn btn-dan btn-sm" onclick="deleteResource('${r.ticker}')" title="Удалить ресурс">🗑️</button></td>
   </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;color:var(--mu);padding:16px">Ресурсов пока нет. Выберите готовый ниже или задайте свой.</td></tr>`;
 }
 
@@ -1397,6 +1402,18 @@ function fillResourceForm(values) {
   const field = document.getElementById('resourceForm').elements;
   for (const [name, value] of Object.entries(values)) if (field[name]) field[name].value = value ?? '';
   updateResourceForm();
+}
+
+async function deleteResource(ticker) {
+  const plants = allCompanies.filter(c => c.plant?.resource === ticker).map(c => c.ticker);
+  const users  = allResources.filter(r => ticker in r.inputs).map(r => r.ticker);
+  const lines  = [
+    `Удалить ресурс ${ticker}?`,
+    'Биржа выкупит его у всех по текущей цене.',
+    plants.length && `Перестанут его производить и потеряют предприятия: ${plants.join(', ')}.`,
+    users.length  && `Больше не будут требовать его как сырьё: ${users.join(', ')}.`,
+  ];
+  if (confirm(lines.filter(Boolean).join('\n'))) await removeCoin(ticker);
 }
 
 function editResource(ticker) {

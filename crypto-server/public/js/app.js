@@ -35,6 +35,7 @@ let resources = {}; // тикер ресурса → { name, unit }
 // раскладываем то, что он и так видит, по вкладкам.
 let currentMarket = 'TOKENS';
 let currentAsset  = null;
+let currentCompany = null; // тикер компании, чья страница открыта
 
 // Избранное хранится в этом браузере, у каждого игрока своё
 let favorites = new Set();
@@ -148,7 +149,7 @@ function showApp(username, profile) {
 
 // ── АДРЕСА ЭКРАНОВ ───────────────────────────────────────────────────────────
 // У каждого раздела и актива свой адрес в хэше: #/cex, #/treemap, #/dex,
-// #/bank, #/companies, #/profile, #/asset/ETH. Адрес — единственный источник правды:
+// #/bank, #/companies, #/companies/contracts, #/company/AMD, #/profile, #/asset/ETH. Адрес — единственный источник правды:
 // кнопки только меняют его через navigate(), а экран переключает applyRoute().
 // Поэтому работают «Назад»/«Вперёд», обновление страницы, ссылки и вкладки.
 // Именно хэш, а не отдельные страницы: сокет и загруженные данные не теряются.
@@ -161,15 +162,16 @@ let routeBeforeProfile = null;
 
 function tabRoute(tab)      { return '#/' + (TAB_SLUGS[tab] || TAB_SLUGS.trading); }
 function assetRoute(ticker) { return '#/asset/' + encodeURIComponent(ticker); }
+function companyRoute(ticker) { return '#/company/' + encodeURIComponent(ticker); }
 
 function parseRoute(hash) {
   const [section, arg] = String(hash || '').replace(/^#\/?/, '').split('/');
   if (section === 'profile') return { view: 'profile' };
-  if (section === 'asset' && arg) {
-    try { return { view: 'asset', ticker: decodeURIComponent(arg).toUpperCase() }; } catch (_) { return null; }
+  if ((section === 'asset' || section === 'company') && arg) {
+    try { return { view: section, ticker: decodeURIComponent(arg).toUpperCase() }; } catch (_) { return null; }
   }
   const tab = Object.keys(TAB_SLUGS).find(t => TAB_SLUGS[t] === section);
-  return tab ? { view: 'tab', tab } : null;
+  return tab ? { view: 'tab', tab, pane: arg } : null;
 }
 
 function navigate(route) {
@@ -249,7 +251,7 @@ function applyRoute() {
   const route = parseRoute(location.hash);
   if (!route) { redirect(tabRoute(savedTab())); return; }
 
-  const needsData = route.view === 'asset' || route.tab === 'amm' || route.tab === 'treemap';
+  const needsData = route.view === 'asset' || route.view === 'company' || route.tab === 'amm' || route.tab === 'treemap';
   routePending = needsData && !routerReady;
   if (routePending) { hideViews(); return; }
 
@@ -259,9 +261,12 @@ function applyRoute() {
     if (!currentCoins.length) { showTab('trading'); return; } // список не загрузился — адрес не теряем
     if (!currentCoins.includes(route.ticker)) { redirect(tabRoute('trading')); return; }
     openAsset(route.ticker);
+  } else if (route.view === 'company') {
+    if (!lastCompanies.some(c => c.ticker === route.ticker)) { redirect(tabRoute('companies')); return; }
+    openCompany(route.ticker);
   } else {
     if (route.tab === 'amm' && !ammEnabled) { redirect(tabRoute('trading')); return; }
-    showTab(route.tab);
+    showTab(route.tab, route.pane);
   }
   if (route.view !== 'profile') routeBeforeProfile = location.hash;
   updateTitle();
@@ -323,11 +328,12 @@ function renderProfileView() {
 // homeView/simpleView раньше: просто показать/скрыть нужный div.
 let currentTab = 'trading';
 
-const VIEW_IDS = ['homeView', 'simpleView', 'bankView', 'treemapView', 'ammView', 'companiesView', 'assetView', 'profileView'];
+const VIEW_IDS = ['homeView', 'simpleView', 'bankView', 'treemapView', 'ammView', 'companiesView', 'companyView', 'assetView', 'profileView'];
 
 function hideViews() {
   VIEW_IDS.forEach(id => document.getElementById(id)?.classList.add('hidden'));
   currentAsset = null;
+  currentCompany = null;
 }
 
 function showView(id) {
@@ -348,7 +354,7 @@ function setActiveTab(tab) {
 }
 
 // Только показывает экран. Чтобы перейти на вкладку, нужен navigate().
-function showTab(tab) {
+function showTab(tab, pane) {
   const simple = myProfile.uiMode === 'simple';
   showView({ bank: 'bankView', treemap: 'treemapView', amm: 'ammView', companies: 'companiesView' }[tab] || (simple ? 'simpleView' : 'homeView'));
   setActiveTab(tab);
@@ -356,7 +362,8 @@ function showTab(tab) {
 
   if (tab === 'treemap') renderPlayerTreemap();
   if (tab === 'amm') loadAmmPools();
-  if (tab === 'companies') { renderCompanies(); refreshCompanies(); }
+  if (tab === 'companies') { showCompaniesPane(pane); refreshCompanies(); }
+  if (tab === 'bank') renderBank();
 
   try { localStorage.setItem('playerActiveTab', tab); } catch (_) {}
 }
@@ -723,6 +730,20 @@ function pctHtml(v) {
   return `<span class="${dir}">${dir === 'up' ? '▲' : dir === 'dn' ? '▼' : ''} ${fmt(Math.abs(v), 2)}%</span>`;
 }
 
+// Меняет разметку, только если она стала другой: иначе каждый тик сбрасывал бы
+// наведение и выделение
+const shownHtml = new WeakMap();
+function setHtml(id, html) {
+  const el = document.getElementById(id);
+  if (shownHtml.get(el) === html) return;
+  shownHtml.set(el, html);
+  el.innerHTML = html;
+}
+// Строки «подпись — значение»; без значения строка не выводится
+const factsHtml = rows => rows.filter(([, value]) => value !== '' && value != null && value !== false)
+  .map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
+const isShown = id => !document.getElementById(id).classList.contains('hidden');
+
 function iconHtml(ticker) {
   const icon = marketStats[ticker]?.icon;
   const letter = `<span class="coin-letter">${escapeAttr(ticker.slice(0, 1))}</span>`;
@@ -898,9 +919,7 @@ function updateQuickHint() {
 }
 
 quickUsd.addEventListener('input', updateQuickHint);
-document.getElementById('quickBuyClose').addEventListener('click', () => quickDialog.close());
 quickDialog.addEventListener('click', e => {
-  if (e.target === quickDialog) { quickDialog.close(); return; } // щелчок мимо окна
   const preset = e.target.closest('[data-quick]')?.dataset.quick;
   if (!preset) return;
   quickUsd.value = preset === 'max' ? Math.floor((lastWallet?.usd || 0) * 100) / 100 : preset;
@@ -1382,7 +1401,6 @@ function renderAssetHeader() {
   const ticker = currentAsset;
   if (!ticker) return;
   updateTitle();
-  const set   = (id, html) => { const el = document.getElementById(id); if (el.innerHTML !== html) el.innerHTML = html; };
   const stats = marketStats[ticker] || {};
   const { name, unit } = resources[ticker] || stats;
   const price = prices[ticker] || 0;
@@ -1390,10 +1408,7 @@ function renderAssetHeader() {
   const fav   = favorites.has(ticker);
   const goods = n => `${fmtCompact(n)} ${escapeAttr(unit || ticker)}`;
 
-  // Значок пересоздаём только при смене: иначе он мигал бы на каждом тике
-  const iconEl = document.getElementById('assetIcon');
-  const iconKey = `${ticker} ${stats.icon || ''}`;
-  if (iconEl.dataset.key !== iconKey) { iconEl.dataset.key = iconKey; iconEl.innerHTML = iconHtml(ticker); }
+  setHtml('assetIcon', iconHtml(ticker));
 
   document.getElementById('assetName').textContent   = name || ticker;
   document.getElementById('assetTicker').textContent = name ? ticker : '';
@@ -1405,7 +1420,7 @@ function renderAssetHeader() {
   star.setAttribute('aria-label', fav ? 'Убрать из избранного' : 'В избранное');
 
   document.getElementById('assetPriceBig').textContent = fmtRef(price, dec);
-  set('assetChangeBig', stats.change24h == null ? '' : `${pctHtml(stats.change24h)} <span class="muted">24 ч</span>`);
+  setHtml('assetChangeBig', stats.change24h == null ? '' : `${pctHtml(stats.change24h)} <span class="muted">24 ч</span>`);
 
   const high = Math.max(stats.high24 ?? price, price), low = Math.min(stats.low24 ?? price, price);
   document.getElementById('assetHigh24').textContent = fmtRef(high, dec);
@@ -1422,140 +1437,270 @@ function renderAssetHeader() {
     ['Держатели', stats.holders != null && fmt(stats.holders, 0)],
     ['Спред биржи', `${fmt(spreadFor(ticker) * 100, 2)}%`],
   ];
-  set('assetFacts', facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value || '—'}</dd></div>`).join(''));
+  setHtml('assetFacts', factsHtml(facts.map(([label, value]) => [label, value || '—'])));
+  document.getElementById('assetCompanyLink').href = companyRoute(ticker);
   document.getElementById('assetCompanyLink').classList.toggle('hidden',
     !computeMarkets().some(m => m.assets.some(a => a.ticker === ticker && a.isCompany)));
 }
 
 document.getElementById('assetStar').addEventListener('click', () => { toggleFavorite(currentAsset); renderAssetHeader(); });
 
-// ── КОМПАНИИ: кассы и взносы ─────────────────────────────────────────────────
-// Карточки не пересоздаются, а обновляются на месте: иначе обновление данных
-// стирало бы сумму, которую игрок сейчас вводит.
-const companyCards = new Map(); // тикер → карточка
+// ── КОМПАНИИ: список ─────────────────────────────────────────────────────────
+function showCompaniesPane(pane) {
+  const contracts = pane === 'contracts';
+  document.getElementById('companiesPane').classList.toggle('hidden', contracts);
+  document.getElementById('contractsPane').classList.toggle('hidden', !contracts);
+  document.querySelectorAll('#companiesTabs [data-route]').forEach(b => b.classList.toggle('on', b.dataset.route.endsWith('/contracts') === contracts));
+  showFoundingButton();
+  renderCompanies();
+  renderContracts();
+}
+document.getElementById('companiesTabs').addEventListener('click', e => {
+  const btn = e.target.closest('[data-route]');
+  if (btn) navigate(btn.dataset.route);
+});
+
+const companyPrice = c => prices[c.ticker] ?? c.price ?? 0;
+const companyShare = c => (c.supply > 0 ? c.myShares / c.supply : 0);
+const plantGoods   = p => resources[p.resource]?.name || p.resource;
 
 function renderCompanies() {
-  const list = document.getElementById('companiesList');
-  document.getElementById('companiesEmpty').classList.toggle('hidden', lastCompanies.length > 0);
-  const tickers = new Set(lastCompanies.map(c => c.ticker));
-  for (const [ticker, card] of companyCards) {
-    if (!tickers.has(ticker)) { card.remove(); companyCards.delete(ticker); }
-  }
-  for (const c of lastCompanies) {
-    let card = companyCards.get(c.ticker);
-    if (!card) {
-      card = document.getElementById('companyTpl').content.firstElementChild.cloneNode(true);
-      card.querySelector('form').addEventListener('submit', e => { e.preventDefault(); depositToCompany(c.ticker, card); });
-      card.querySelector('[data-trade]').addEventListener('click', () => navigate(assetRoute(c.ticker)));
-      companyCards.set(c.ticker, card);
-      list.append(card);
-    }
-    const set  = (field, text) => { card.querySelector(`[data-f=${field}]`).textContent = text; };
-    const pool = c.cash * c.dividendRate;
-    const time = new Date(c.nextDividendAt).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
-    set('title',  `${c.name} (${c.ticker})`);
-    set('cash',   fmtRef(c.cash));
-    set('owner',  c.ownerNation);
-    set('shares', `${fmt(c.myShares, 2)} из ${fmt(c.supply, 0)}`);
-    const lockText = c.lock?.shares > 0 ? `${fmt(c.lock.shares, 0)}, часть освободится ${new Date(c.lock.nextAt).toLocaleDateString(LOCALE)}` : '';
-    set('lock', lockText);
-    card.querySelector('[data-f=lock]').closest('.loan-row').classList.toggle('hidden', !lockText);
-    set('next',   `${fmtRef(pool)} в ${time}`);
-    set('mine',   fmtRef(c.supply > 0 ? pool * c.myShares / c.supply : 0));
-    renderStock(c, card.querySelector('[data-f=stock]'));
-    renderPlant(c, card);
-  }
+  if (currentCompany) renderCompanyPage();
+  if (!isShown('companiesView')) return;
+  // Сначала свои, потом те, где есть доля, дальше по капитализации
+  const cap  = c => marketStats[c.ticker]?.marketCap || 0;
+  const rank = c => (c.ownerNation === myUsername ? 2 : c.myShares > 0 ? 1 : 0);
+  const list = [...lastCompanies].sort((a, b) => rank(b) - rank(a) || cap(b) - cap(a));
+  setHtml('companiesBody', list.map(c => {
+    const stats = marketStats[c.ticker] || {}, price = companyPrice(c), p = c.plant;
+    return `<tr class="asset-row" data-company="${c.ticker}">
+      <td class="k-name"><div class="coin-cell">${iconHtml(c.ticker)}<div class="coin-text"><a class="asset-link" href="${escapeAttr(companyRoute(c.ticker))}">${escapeAttr(c.name)}</a>
+        <span class="coin-name"><span>${c.ticker}</span><span>${c.ownerNation === myUsername ? '<span class="chip mine">Ваша</span>' : escapeAttr(c.ownerNation)}</span></span></div></div></td>
+      <td class="k-price"><b>${fmtRef(price, priceDecimals(price))}</b></td>
+      <td class="k-h24">${pctHtml(stats.change24h)}</td>
+      <td class="k-cap">${fmtCompactRef(stats.marketCap)}</td>
+      <td class="k-cash">${fmtCompactRef(c.cash)}</td>
+      <td class="k-plant">${p ? `<span class="dot${p.level && p.producing ? ' good' : ''}"></span>${escapeAttr(plantGoods(p))}<div class="cell-note">${p.level ? `уровень ${p.level}` : 'не построено'}</div>` : '<span class="muted">—</span>'}</td>
+      <td class="k-mine">${c.myShares > 0 ? `<b>${fmt(companyShare(c) * 100, 2)}%</b><div class="cell-note">${fmtCompactRef(c.myShares * price)}</div>` : '<span class="muted">—</span>'}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" class="table-empty">Доступных вам компаний пока нет.</td></tr>');
 }
 
-// Производство (правила — в game/production.js)
-function renderPlant(c, card) {
-  const part = name => card.querySelector(`[data-f=${name}]`);
-  const set  = (name, text) => {
-    part(name).textContent = text || '';
-    part(name).closest('.loan-row')?.classList.toggle('hidden', !text);
-  };
-  const p = c.plant;
-  part('plant').classList.toggle('hidden', !p);
-  if (!p) return;
-  // До постройки показываем, что даст первый уровень
+document.getElementById('companiesBody').addEventListener('click', e => {
+  const row = e.target.closest('[data-company]');
+  if (row && !e.target.closest('a')) navigate(companyRoute(row.dataset.company));
+});
+
+// ── СТРАНИЦА КОМПАНИИ ────────────────────────────────────────────────────────
+const openedCompany = () => lastCompanies.find(c => c.ticker === currentCompany);
+
+function openCompany(ticker) {
+  showView('companyView');
+  setActiveTab('companies');
+  currentCompany = ticker;
+  for (const id of ['plantError', 'depositError', 'depositDone']) document.getElementById(id).textContent = '';
+  document.getElementById('depositAmount').value = '';
+  renderCompanyPage();
+  refreshCompanies().catch(() => {});
+}
+
+function renderCompanyPage() {
+  const c = openedCompany();
+  if (!c) { redirect(tabRoute('companies')); return; } // компанию закрыли или к ней пропал доступ
+  renderCompanyHead(c);
+  renderPlant(c);
+  renderStock(c);
+  const time = new Date(c.nextDividendAt).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  const pool = c.cash * c.dividendRate;
+  document.getElementById('companyCash').textContent = fmtRef(c.cash);
+  setHtml('companyDividends', factsHtml([
+    ['Следующие дивиденды', `${fmtRef(pool)}`],
+    ['Из них вам', fmtRef(pool * companyShare(c))],
+    ['Выплата в', time],
+  ]));
+  setHtml('companyContracts', lastContracts.filter(x => x.customer === c.ticker || x.executor === c.ticker).map(x =>
+    `<a class="contract-line asset-link" href="#/companies/contracts"><span>${escapeAttr(x.title)} <span class="chip">${CONTRACT_STATUS[x.status]}</span></span><b>${fmtRef(x.reward)}</b></a>`
+  ).join('') || '<div class="muted">Контрактов пока нет.</div>');
+}
+
+// Цена и показатели — обновляются каждый тик
+function renderCompanyHead(c = openedCompany()) {
+  if (!c) return;
+  const stats = marketStats[c.ticker] || {}, price = companyPrice(c);
+  setHtml('companyIcon', iconHtml(c.ticker));
+  document.getElementById('companyName').textContent   = c.name;
+  document.getElementById('companyTicker').textContent = c.ticker;
+  document.getElementById('companyPrice').textContent  = fmtRef(price, priceDecimals(price));
+  document.getElementById('companyTrade').href = assetRoute(c.ticker);
+  setHtml('companyChange', stats.change24h == null ? '' : `${pctHtml(stats.change24h)} <span class="muted">24 ч</span>`);
+  setHtml('companyFacts', factsHtml([
+    ['Капитализация', fmtCompactRef(stats.marketCap)],
+    ['Владелец', c.ownerNation === myUsername ? '<span class="chip mine">Вы</span>' : escapeAttr(c.ownerNation)],
+    ['Доступ к акциям', c.visibility === 'public' ? 'Для всех' : 'Только владелец и союзы'],
+    ['Всего акций', fmtCompact(c.supply)],
+    ['Ваши акции', c.myShares > 0 ? `${fmtAmount(c.myShares)} (${fmt(companyShare(c) * 100, 2)}%)` : '—'],
+    ['Стоят сейчас', c.myShares > 0 && fmtRef(c.myShares * price)],
+    ['Заморожено', c.lock?.shares > 0 && fmtAmount(c.lock.shares)],
+    ['Часть освободится', c.lock?.shares > 0 && new Date(c.lock.nextAt).toLocaleDateString(LOCALE)],
+  ]));
+}
+
+// Производство (правила — в game/production.js). До постройки показываем,
+// что даст первый уровень.
+function plantPlan(p) {
   const level  = Math.max(1, p.level);
   const output = p.perHour * level;
   const inputs = Object.entries(p.inputs).map(([coin, need]) => [coin, need * output]);
   const profit = tradeUsdForQty(p.resource, 'sell', output) - p.unitCost * output
     - inputs.reduce((sum, [coin, amount]) => sum + tradeUsdForQty(coin, 'buy', amount), 0);
-  set('pTitle',  `🏭 Производство: ${resources[p.resource]?.name || p.resource}`);
-  set('pState',  !p.level ? 'Не построено' : p.producing ? 'Работает' : 'Остановлено');
-  set('pLevel',  p.level ? `${p.level} из ${p.maxLevel}` : '');
-  set('pOutput', fmtGoods(output, p.resource));
-  set('pCost',   fmtRef(p.unitCost * output));
-  set('pInputs', inputs.map(([coin, amount]) => fmtGoods(amount, coin)).join(', '));
-  set('pProfit', fmtRef(profit));
-  set('pNext',   p.level && p.producing ? new Date(p.nextAt).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '');
-  set('pLast',   p.lastRun ? `${fmtGoods(p.lastRun.made, p.resource)}${p.lastRun.reason ? ` (${p.lastRun.reason})` : ''}` : '');
-
-  part('pOwner').classList.toggle('hidden', c.ownerNation !== myUsername);
-  part('pBuy').classList.toggle('hidden', !inputs.length);
-  fillOptions(part('pBuy').querySelector('select'), inputs.map(([coin]) => [coin, coin]));
-  const showDaily = () => {
-    const need = inputs.find(([coin]) => coin === part('pBuy').querySelector('select').value);
-    part('pBuy').querySelector('input').placeholder = need ? `на сутки: ${fmtAmount(need[1] * 24)}` : '';
-  };
-  part('pBuy').querySelector('select').onchange = showDaily;
-  showDaily();
-  part('pBuild').classList.toggle('hidden', p.nextCost === null);
-  part('pBuild').textContent  = p.level ? `Улучшить за ${fmtRef(p.nextCost)}` : `Построить за ${fmtRef(p.nextCost)}`;
-  part('pToggle').classList.toggle('hidden', !p.level);
-  part('pToggle').textContent = p.producing ? 'Остановить' : 'Запустить';
-
-  const run = async (question, path, body) => {
-    part('pError').textContent = '';
-    if (question && !confirm(question)) return false;
-    try {
-      const res = await api('POST', path, { ticker: c.ticker, ...body });
-      if (res.error) { part('pError').textContent = res.error; return false; }
-      await refreshCompanies();
-      return true;
-    } catch (_) { part('pError').textContent = 'Нет связи с сервером'; return false; }
-  };
-  part('pBuild').onclick  = () => run(`Построить уровень ${p.level + 1} за ${fmtRef(p.nextCost)}?\nДеньги уйдут из кассы ${c.ticker}.`, '/api/company/build');
-  part('pToggle').onclick = () => run(p.producing ? 'Остановить производство?\nНачатый час пропадёт.' : '', '/api/company/producing', { on: !p.producing });
-  part('pBuy').onsubmit   = async e => {
-    e.preventDefault();
-    const coin   = part('pBuy').querySelector('select').value;
-    const amount = parseFloat(part('pBuy').querySelector('input').value);
-    if (!(amount > 0)) { part('pError').textContent = 'Укажи количество'; return; }
-    if (await run(`Купить ${fmtGoods(amount, coin)} примерно за ${fmtRef(tradeUsdForQty(coin, 'buy', amount))}?\nДеньги уйдут из кассы ${c.ticker}.`, '/api/company/buy', { coin, amount }))
-      part('pBuy').querySelector('input').value = '';
-  };
+  return { output, inputs, profit };
 }
 
-// Склад: монеты самой компании (см. game/contracts.js). Продаёт их владелец.
-function renderStock(company, box) {
-  box.replaceChildren(...Object.entries(company.held || {}).map(([coin, amount]) => {
-    const row   = document.createElement('div');
-    const label = document.createElement('span');
-    const value = document.createElement('span');
-    row.className   = 'loan-row';
-    label.className = 'lbl-inline';
-    label.textContent = `На складе ${coin}`;
-    value.textContent = `${fmtAmount(amount)} ${resources[coin]?.unit || ''}`.trim();
-    if (company.ownerNation === myUsername) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-secondary btn-sm';
-      btn.style.marginLeft = '8px';
-      btn.textContent = 'Продать';
-      btn.addEventListener('click', async () => {
-        if (!confirm(`Продать со склада ${fmtGoods(amount, coin)} примерно за ${fmtRef(tradeUsdForQty(coin, 'sell', amount))}?\nДеньги придут в кассу ${company.ticker}.`)) return;
-        const res = await api('POST', '/api/company/sell', { ticker: company.ticker, coin, amount });
-        if (res.error) alert(res.error);
-      });
-      value.append(btn);
-    }
-    row.append(label, value);
-    return row;
-  }));
+function renderPlant(c) {
+  const p = c.plant;
+  document.getElementById('plantCard').classList.toggle('hidden', !p);
+  if (!p) return;
+  const { output, inputs, profit } = plantPlan(p);
+  document.getElementById('plantTitle').textContent = `Производство: ${plantGoods(p)}`;
+  const state = document.getElementById('plantState');
+  state.textContent = !p.level ? 'Не построено' : p.producing ? 'Работает' : 'Остановлено';
+  state.className   = `chip${p.level ? (p.producing ? ' good' : ' bad') : ''}`;
+  setHtml('plantLevel', `<span>Уровень ${p.level} из ${p.maxLevel}</span><span class="level-bar">${
+    Array.from({ length: p.maxLevel }, (_, i) => `<i${i < p.level ? ' class="on"' : ''}></i>`).join('')}</span>`);
+  setHtml('plantFacts', factsHtml([
+    ['Выпуск в час', fmtGoods(output, p.resource)],
+    ['Расходы в час', fmtRef(p.unitCost * output)],
+    ['Сырьё в час', inputs.map(([coin, amount]) => fmtGoods(amount, coin)).join(', ')],
+    ['Прибыль в час по рынку', `<span class="${profit < 0 ? 'dn' : 'up'}">${fmtRef(profit)}</span>`],
+    ['Следующая партия', p.level && p.producing && new Date(p.nextAt).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })],
+    ['Прошлая партия', p.lastRun && fmtGoods(p.lastRun.made, p.resource)],
+    ['Что помешало', p.lastRun?.reason && `<span class="dn">${escapeAttr(p.lastRun.reason)}</span>`],
+  ]));
+  document.getElementById('plantOwner').classList.toggle('hidden', c.ownerNation !== myUsername);
+  const build = document.getElementById('plantBuild'), toggle = document.getElementById('plantToggle');
+  build.classList.toggle('hidden', p.nextCost === null);
+  build.textContent = p.level ? `Улучшить за ${fmtRef(p.nextCost)}` : `Построить за ${fmtRef(p.nextCost)}`;
+  toggle.classList.toggle('hidden', !p.level);
+  toggle.textContent = p.producing ? 'Остановить' : 'Запустить';
 }
+
+async function plantAction(question, path, body) {
+  const err = document.getElementById('plantError');
+  err.textContent = '';
+  if (question && !confirm(question)) return;
+  try {
+    const res = await api('POST', path, { ticker: currentCompany, ...body });
+    if (res.error) { err.textContent = res.error; return; }
+    await refreshCompanies();
+  } catch (_) { err.textContent = 'Нет связи с сервером'; }
+}
+document.getElementById('plantBuild').addEventListener('click', () => {
+  const { ticker, plant: p } = openedCompany();
+  plantAction(`Построить уровень ${p.level + 1} за ${fmtRef(p.nextCost)}?\nВыпуск станет ${fmtGoods(p.perHour * (p.level + 1), p.resource)} в час. Деньги уйдут из кассы ${ticker}.`, '/api/company/build');
+});
+document.getElementById('plantToggle').addEventListener('click', () => {
+  const on = !openedCompany().plant.producing;
+  plantAction(on ? '' : 'Остановить производство?\nНачатый час пропадёт.', '/api/company/producing', { on });
+});
+
+// Склад: сырьё, готовая продукция и монеты с контрактов (game/contracts.js)
+function renderStock(c) {
+  const own = c.ownerNation === myUsername, p = c.plant;
+  const { inputs, output } = p ? plantPlan(p) : { inputs: [], output: 0 };
+  const need  = Object.fromEntries(inputs);
+  const coins = [...new Set([...(p ? [p.resource] : []), ...Object.keys(need), ...Object.keys(c.held)])];
+  setHtml('stockBody', coins.map(coin => {
+    const amount = c.held[coin] || 0, unit = resources[coin]?.unit || '';
+    const flow   = coin === p?.resource ? `<span class="up">+${fmtAmount(output)}</span>` : need[coin] ? `<span class="dn">−${fmtAmount(need[coin])}</span>` : '—';
+    const left   = coin === p?.resource ? (p.stockCap > 0 ? `занято ${fmt(amount / p.stockCap * 100, 0)}%` : '—')
+      : need[coin] ? (amount > 0 ? `на ${fmtDuration(amount / need[coin] * 3_600_000)}` : '<span class="dn">пусто</span>') : '—';
+    return `<tr>
+      <td><span class="stock-coin">${iconHtml(coin)}${escapeAttr(resources[coin]?.name || coin)}</span></td>
+      <td>${fmtAmount(amount)} ${escapeAttr(unit)}</td>
+      <td class="s-wide">${flow}</td>
+      <td>${left}</td>
+      <td class="s-wide">${fmtCompactRef(amount * (prices[coin] || 0))}</td>
+      <td class="stock-act">${own && need[coin] ? `<button type="button" class="buy-btn" data-stock="buy" data-coin="${coin}">Купить</button>` : ''}${
+        own && amount > 0 ? `<button type="button" class="buy-btn" data-stock="sell" data-coin="${coin}">Продать</button>` : ''}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="table-empty">Склад пуст</td></tr>');
+}
+
+// ── Окно склада: закупка сырья и продажа ─────────────────────────────────────
+const stockDeal   = { side: 'buy', coin: null, share: null };
+const stockInput  = document.getElementById('stockAmount');
+const stockDialog = document.getElementById('stockDialog');
+
+document.getElementById('stockBody').addEventListener('click', e => {
+  const btn = e.target.closest('[data-stock]');
+  if (!btn) return;
+  Object.assign(stockDeal, { side: btn.dataset.stock, coin: btn.dataset.coin, share: null });
+  const buy = stockDeal.side === 'buy';
+  document.getElementById('stockTitle').textContent    = `${buy ? 'Купить' : 'Продать'} ${resources[stockDeal.coin]?.name || stockDeal.coin}`;
+  document.getElementById('stockAvailLbl').textContent = buy ? 'В кассе' : 'На складе';
+  document.getElementById('stockUnit').textContent     = resources[stockDeal.coin]?.unit || stockDeal.coin;
+  // Закупка — на сколько часов работы хватит, продажа — какая часть запаса
+  document.getElementById('stockPresets').innerHTML = (buy ? [[6, '6 ч'], [24, '1 д'], [72, '3 д'], [168, '7 д']] : [[25, '25%'], [50, '50%'], [75, '75%'], [100, '100%']])
+    .map(([value, text]) => `<button type="button" class="trade-preset-btn" data-share="${value}">${text}</button>`).join('');
+  document.getElementById('stockSubmit').className = `btn trade-btn-main ${stockDeal.side}`;
+  document.getElementById('stockSubmit').textContent = buy ? 'Купить на склад' : 'Продать';
+  document.getElementById('stockError').textContent = '';
+  stockInput.value = '';
+  renderStockDeal();
+  stockDialog.showModal();
+});
+
+// При выбранной доле берём точный запас, а не округлённое число из поля
+function stockAmount() {
+  const { side, coin, share } = stockDeal, c = openedCompany();
+  if (!share) return parseFloat(stockInput.value) || 0;
+  if (side === 'sell') return (c.held[coin] || 0) * share / 100;
+  return (Object.fromEntries(plantPlan(c.plant).inputs)[coin] || 0) * share;
+}
+
+function renderStockDeal() {
+  const { side, coin, share } = stockDeal, c = openedCompany();
+  if (!c) return;
+  const amount = stockAmount(), buy = side === 'buy';
+  document.getElementById('stockAvail').textContent = buy ? fmtRef(c.cash) : fmtGoods(c.held[coin] || 0, coin);
+  document.querySelectorAll('#stockPresets [data-share]').forEach(b => b.classList.toggle('on', Number(b.dataset.share) === share));
+  if (share) stockInput.value = Number(amount.toPrecision(8));
+  const usd  = tradeUsdForQty(coin, side, amount);
+  const move = Math.expm1((priceImpacts[coin] || 0) * amount * (buy ? 1 : -1)) * 100;
+  setHtml('stockSummary', !(amount > 0) ? '' : [
+    [buy ? 'Уйдёт из кассы' : 'Придёт в кассу', `≈ ${fmtRef(usd)}`],
+    ['Цена с комиссией', fmtRef(usd / amount, usd / amount < 1 ? 5 : 2)],
+    ...(Math.abs(move) >= 0.1 ? [['Сдвиг цены', `${move > 0 ? '+' : ''}${fmt(move, 1)}%`]] : []),
+  ].map(([label, value]) => `<div><span>${label}</span><b>${value}</b></div>`).join(''));
+}
+document.getElementById('stockPresets').addEventListener('click', e => {
+  const btn = e.target.closest('[data-share]');
+  if (!btn) return;
+  stockDeal.share = Number(btn.dataset.share);
+  document.getElementById('stockError').textContent = '';
+  renderStockDeal();
+});
+stockInput.addEventListener('input', () => { stockDeal.share = null; document.getElementById('stockError').textContent = ''; renderStockDeal(); });
+document.getElementById('stockForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = document.getElementById('stockError'), btn = document.getElementById('stockSubmit');
+  const amount = stockAmount();
+  err.textContent = '';
+  if (!(amount > 0)) { err.textContent = 'Укажи количество'; return; }
+  btn.disabled = true;
+  try {
+    const res = await api('POST', `/api/company/${stockDeal.side}`, { ticker: currentCompany, coin: stockDeal.coin, amount });
+    if (res.error) { err.textContent = res.error; return; }
+    stockDialog.close();
+    await refreshCompanies();
+  } catch (_) { err.textContent = 'Нет связи с сервером'; } finally { btn.disabled = false; }
+});
+
+// Все окна закрываются крестиком и щелчком мимо
+document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('click', e => {
+  if (e.target === dialog || e.target.closest('[data-close]')) dialog.close();
+}));
+
 // У дробей меньше единицы — четыре значащие цифры, иначе 0,00002 BTC стало бы нулём
 function fmtAmount(n) {
   return Number(n || 0).toLocaleString(LOCALE, Math.abs(n) < 1 ? { maximumSignificantDigits: 4 } : { maximumFractionDigits: 4 });
@@ -1564,15 +1709,16 @@ function fmtAmount(n) {
 function fmtGoods(n, coin) { return [fmtAmount(n), resources[coin]?.unit, coin].filter(Boolean).join(' '); }
 
 async function refreshCompanies() {
-  loadFounding().catch(() => {});
+  if (isShown('companiesView')) loadFounding().catch(() => {});
   const [companies, contracts] = await Promise.all([api('GET', '/api/companies'), api('GET', '/api/contracts')]);
-  if (Array.isArray(companies)) { lastCompanies = companies; renderCompanies(); }
-  if (Array.isArray(contracts)) { lastContracts = contracts; renderContracts(); }
+  if (Array.isArray(contracts)) lastContracts = contracts;
+  if (Array.isArray(companies)) lastCompanies = companies;
+  renderCompanies();
+  renderContracts();
 }
 // Касса растёт и без действий самого игрока — от комиссий и чужих взносов
-setInterval(() => {
-  if (!document.getElementById('companiesView').classList.contains('hidden')) refreshCompanies().catch(() => {});
-}, 30_000);
+const companiesOpen = () => isShown('companiesView') || isShown('companyView');
+setInterval(() => { if (companiesOpen()) refreshCompanies().catch(() => {}); }, 30_000);
 
 // ── СВОЯ КОМПАНИЯ: заявка (правила — в game/founding.js) ─────────────────────
 let founding = null;
@@ -1583,9 +1729,9 @@ async function loadFounding() {
   founding = res;
   const a = res.application, pending = a?.status === 'pending';
   const show = (id, on) => document.getElementById(id).classList.toggle('hidden', !on);
-  show('foundingCard',   pending || (res.enabled && !res.ownsCompany));
+  showFoundingButton();
+  show('foundingBanner', pending || (a && !res.ownsCompany));
   show('foundingCancel', pending);
-  show('foundingForm',   !pending);
   document.getElementById('foundingStatus').textContent =
     pending ? `Заявка на компанию «${a.name}» (${a.ticker}) на рассмотрении. После одобрения спишется ${fmtRef(a.amount + a.fee)}.`
     : a ? `Заявка на компанию «${a.name}» (${a.ticker}) отклонена${a.reason ? `. Причина: ${a.reason}` : '.'}` : '';
@@ -1599,6 +1745,11 @@ async function loadFounding() {
   field.amount.max = res.max;
   field.amount.placeholder = res.min;
   updateFoundingHint();
+}
+
+function showFoundingButton() {
+  const can = founding?.enabled && !founding.ownsCompany && founding.application?.status !== 'pending' && isShown('companiesPane');
+  document.getElementById('foundingOpen').classList.toggle('hidden', !can);
 }
 
 function updateFoundingHint() {
@@ -1618,33 +1769,38 @@ document.getElementById('foundingForm').addEventListener('submit', async e => {
   const res = await api('POST', '/api/founding/apply', Object.fromEntries(new FormData(form)));
   if (res.error) { err.textContent = res.error; return; }
   form.reset();
+  document.getElementById('foundingDialog').close();
   await loadFounding();
 });
+document.getElementById('foundingOpen').addEventListener('click', () => document.getElementById('foundingDialog').showModal());
 document.getElementById('foundingCancel').addEventListener('click', async () => {
   if (!confirm('Отозвать заявку?')) return;
   await api('POST', '/api/founding/cancel');
   await loadFounding();
 });
 
-async function depositToCompany(ticker, card) {
-  const err    = card.querySelector('[data-f=error]');
-  const input  = card.querySelector('input');
+document.getElementById('depositForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const ticker = currentCompany;
+  const err    = document.getElementById('depositError'), done = document.getElementById('depositDone');
+  const input  = document.getElementById('depositAmount');
   const amount = parseFloat(input.value);
-  err.textContent = '';
+  err.textContent = done.textContent = '';
   if (!(amount > 0)) { err.textContent = 'Укажи сумму'; return; }
   if (!confirm(`Внести ${fmtRef(amount)} в кассу ${ticker}?\nЗабрать взнос обратно нельзя.`)) return;
   const res = await api('POST', '/api/company/deposit', { ticker, amount });
   if (res.error) { err.textContent = res.error; return; }
   input.value = '';
+  done.textContent = `Внесено: ${fmtRef(amount)}`;
   loadState();
-}
+});
 
 // ── КОНТРАКТЫ ────────────────────────────────────────────────────────────────
 let lastContracts = [];
 const contractCards = new Map(); // id → { card, status }
 const CONTRACT_STATUS = {
   open: 'Свободен', active: 'Выполняется', review: 'Ждёт решения ГМа',
-  done: '✅ Выполнен', failed: '❌ Сорван', cancelled: 'Снят',
+  done: 'Выполнен', failed: 'Сорван', cancelled: 'Снят',
 };
 const myCompanies = () => lastCompanies.filter(c => c.ownerNation === myUsername);
 
@@ -1670,19 +1826,36 @@ function contractAction(c) {
 }
 const CONTRACT_BUTTON = { cancel: 'Снять контракт', take: 'Взять контракт', supply: 'Закупить и сдать', submit: 'Сдать работу' };
 
+const CONTRACT_FILTER = {
+  all:  () => true,
+  open: c => c.status === 'open',
+  mine: c => c.isCustomer || c.isExecutor,
+};
+let contractFilter = 'all';
+document.getElementById('contractFilter').addEventListener('click', e => {
+  const btn = e.target.closest('[data-filter]');
+  if (!btn) return;
+  contractFilter = btn.dataset.filter;
+  document.querySelectorAll('#contractFilter [data-filter]').forEach(b => b.classList.toggle('on', b === btn));
+  renderContracts();
+});
+document.getElementById('contractOpen').addEventListener('click', () => document.getElementById('contractDialog').showModal());
+
 function renderContracts() {
   const own = myCompanies();
-  document.getElementById('contractsEmpty').classList.toggle('hidden', lastContracts.length > 0);
-  document.getElementById('newContract').classList.toggle('hidden', !own.length);
+  const shown = lastContracts.filter(CONTRACT_FILTER[contractFilter]);
+  document.getElementById('contractsCount').textContent = lastContracts.filter(CONTRACT_FILTER.open).length || '';
+  document.getElementById('contractsEmpty').classList.toggle('hidden', shown.length > 0);
+  document.getElementById('contractOpen').classList.toggle('hidden', !own.length || !isShown('contractsPane'));
   const form = document.getElementById('newContractForm');
   fillOptions(form.elements.customer, own.map(c => [c.ticker, `${c.name} (${c.ticker}), в кассе ${fmtRef(c.cash)}`]));
   fillOptions(form.elements.coin, currentCoins.filter(t => !allCompanyTickers.includes(t)).map(t => [t, t]));
 
-  const ids = new Set(lastContracts.map(c => c.id));
+  const ids = new Set(shown.map(c => c.id));
   for (const [id, { card }] of contractCards) if (!ids.has(id)) { card.remove(); contractCards.delete(id); }
 
   const list = document.getElementById('contractsList');
-  lastContracts.forEach((c, i) => {
+  shown.forEach((c, i) => {
     let entry = contractCards.get(c.id);
     if (!entry) {
       const card = document.getElementById('contractTpl').content.firstElementChild.cloneNode(true);
@@ -1712,20 +1885,24 @@ function renderContractCard(entry, own) {
   const set = (field, text) => {
     const el = card.querySelector(`[data-f=${field}]`);
     el.textContent = text || '';
-    (el.closest('.loan-row') || el).classList.toggle('hidden', !text);
+    el.classList.toggle('hidden', !text);
   };
   const live = c.status === 'open' || c.status === 'active';
   const left = c.type === 'supply' ? c.amount - c.delivered : 0;
   set('title',       c.title);
   set('description', c.description);
   set('status',      CONTRACT_STATUS[c.status]);
-  set('customer',    c.customerLabel);
-  set('executor',    c.executorLabel);
+  card.querySelector('[data-f=status]').classList.toggle('good', c.status === 'open' || c.status === 'done');
+  card.querySelector('[data-f=status]').classList.toggle('bad', c.status === 'failed');
   set('reward',      fmtRef(c.reward));
   set('deposit',     c.deposit > 0 ? fmtRef(c.deposit) : 'не нужен');
-  set('time',        c.status === 'open' ? fmtDuration(c.durationMs) : c.status === 'active' ? `осталось ${fmtDuration(c.deadline - Date.now())}` : '');
-  set('progress',    c.type === 'supply' && c.executor ? `${fmtAmount(c.delivered)} из ${fmtGoods(c.amount, c.coin)}` : '');
-  set('cost',        live && left > 0 ? fmtRef(supplyCost(c, left).cost) : '');
+  card.querySelector('[data-f=facts]').innerHTML = factsHtml([
+    ['Заказчик', escapeAttr(c.customerLabel)],
+    ['Исполнитель', c.executorLabel && escapeAttr(c.executorLabel)],
+    ['Срок', c.status === 'open' ? fmtDuration(c.durationMs) : c.status === 'active' && `осталось ${fmtDuration(c.deadline - Date.now())}`],
+    ['Сдано', c.type === 'supply' && c.executor && `${fmtAmount(c.delivered)} из ${fmtGoods(c.amount, c.coin)}`],
+    ['Закупка остатка сейчас', live && left > 0 && fmtRef(supplyCost(c, left).cost)],
+  ]);
 
   const action = contractAction(c);
   const part   = name => card.querySelector(`[data-a=${name}]`);
@@ -1804,14 +1981,12 @@ async function runContractAction(entry) {
     if (res.error) { err.textContent = res.error; return; }
     ['amount', 'title', 'description', 'reward'].forEach(name => { field[name].value = ''; });
     update();
-    document.getElementById('newContract').open = false;
+    document.getElementById('contractDialog').close();
     await refreshCompanies();
   });
 })();
 
-socket.on('contractsUpdate', () => {
-  if (!document.getElementById('companiesView').classList.contains('hidden')) refreshCompanies().catch(() => {});
-});
+socket.on('contractsUpdate', () => { if (companiesOpen()) refreshCompanies().catch(() => {}); });
 
 function openAsset(ticker) {
   if (!ticker || !currentCoins.includes(ticker)) return;
@@ -2240,120 +2415,91 @@ function pickBookPrice(e) {
 document.getElementById('obAsks').addEventListener('click', pickBookPrice);
 document.getElementById('obBids').addEventListener('click', pickBookPrice);
 
-// ── КРЕДИТ UI ─────────────────────────────────────────────────────────────────
+// ── БАНК ─────────────────────────────────────────────────────────────────────
+// Правила — в game/bank.js: проценты растут каждый тик, при нагрузке
+// marginThreshold (долг к капиталу) биржа продаёт все активы.
+let bank = null;        // ответ /api/loan/info
+let tickMs = 5000;      // длина тика приходит с сервера
+socket.on('tickSpeedChanged', ({ ms }) => { tickMs = ms; renderBank(); });
+
 function renderLoanInfo(info) {
   if (!info || info.error) return;
-
-  const activePanel = document.getElementById('loanActivePanel');
-  const newPanel    = document.getElementById('loanNewPanel');
-  const elDebt      = document.getElementById('sDebt');
-
-  const rateStr = `${(info.rate * 100).toFixed(3)}%/тик`;
-
-  if (info.loan) {
-    if (activePanel) activePanel.style.display = 'block';
-    if (newPanel)    newPanel.style.display    = 'none';
-
-    const due  = document.getElementById('loanDueDisplay');
-    const rate = document.getElementById('loanRateDisplay');
-    const bar  = document.getElementById('marginBarFill');
-    const lbl  = document.getElementById('marginLabel');
-
-    if (due)    due.textContent  = fmtRef(info.loan.due);
-    if (rate)   rate.textContent = rateStr;
-    if (elDebt) elDebt.textContent = fmtRef(info.loan.due);
-
-    lastDebt = info.loan.due;
-
-    const pct    = Math.min(Math.round(info.marginRatio * 100), 100);
-    const danger = pct >= 70;
-    const warn   = pct >= 50;
-    if (bar) {
-      bar.style.width      = pct + '%';
-      bar.style.background = danger ? '#e05252' : warn ? '#f7931a' : '#4f98a3';
-    }
-    if (lbl) {
-      lbl.textContent = `Маржа: ${pct}% (маржин-колл при 80%)`;
-      lbl.style.color = danger ? '#e05252' : warn ? '#f7931a' : '';
-    }
-  } else {
-    if (activePanel) activePanel.style.display = 'none';
-    if (newPanel)    newPanel.style.display    = 'block';
-    if (elDebt)      elDebt.textContent         = '—';
-    lastDebt = 0;
-
-    const rateNote  = document.getElementById('loanRateNote');
-    const limitBar  = document.getElementById('loanLimitBar');
-    const limitFill = document.getElementById('loanLimitFill');
-    const limitLbl  = document.getElementById('loanLimitLabel');
-    const loanInput = document.getElementById('loanAmount');
-
-    if (rateNote) rateNote.textContent = `Ставка: ${rateStr}`;
-
-    const maxLoan = info.maxLoan || 0;
-    const portVal = info.portVal || 0;
-
-    if (limitLbl) {
-      limitLbl.textContent = maxLoan > 0
-        ? `Доступно: ${fmtRef(maxLoan, 0)} (портфель ${fmtRef(portVal, 0)})`
-        : 'Нет активов для залога';
-      limitLbl.style.color = maxLoan > 0 ? 'var(--ac)' : 'var(--mu)';
-    }
-
-    if (limitBar) limitBar.style.display = maxLoan > 0 ? 'block' : 'none';
-
-    if (loanInput) {
-      loanInput.max = maxLoan;
-      loanInput.placeholder = maxLoan > 0 ? `до ${fmtRef(maxLoan, 0)}` : '0';
-
-      const updateBar = () => {
-        if (!limitFill) return;
-        const val = parseFloat(loanInput.value) || 0;
-        const pct = maxLoan > 0 ? Math.min(val / maxLoan * 100, 100) : 0;
-        limitFill.style.width = pct + '%';
-        limitFill.style.background = pct > 90 ? '#e05252' : pct > 60 ? '#f7931a' : '#4f98a3';
-      };
-      loanInput.removeEventListener('input', loanInput._barUpdate);
-      loanInput._barUpdate = updateBar;
-      loanInput.addEventListener('input', updateBar);
-      updateBar();
-    }
-  }
+  bank = info;
+  renderDebt();
 }
 
 function applyLoanUpdate(data) {
-  if (data.username !== myUsername) return;
+  if (data.username !== myUsername || !bank) return;
+  const closed = data.due < 0.01;
+  bank.loan = closed ? null : { ...bank.loan, due: data.due };
+  if (!closed) bank.rate = data.rate;
+  bank.marginRatio = data.marginRatio;
+  renderDebt();
+}
 
-  const activePanel = document.getElementById('loanActivePanel');
-  const newPanel    = document.getElementById('loanNewPanel');
-  const due         = document.getElementById('loanDueDisplay');
-  const rateEl      = document.getElementById('loanRateDisplay');
-  const bar         = document.getElementById('marginBarFill');
-  const lbl         = document.getElementById('marginLabel');
-  const elDebt      = document.getElementById('sDebt');
+function renderDebt() {
+  lastDebt = bank.loan ? bank.loan.due : 0;
+  document.getElementById('sDebt').textContent = bank.loan ? fmtRef(lastDebt) : '—';
+  renderBank();
+}
 
-  if (activePanel) activePanel.style.display = 'block';
-  if (newPanel)    newPanel.style.display    = 'none';
+// Каким станет долг через ms и когда нагрузка дойдёт до порога, если цены стоят
+const debtAfter    = (due, ms) => due * (1 + bank.rate) ** (ms / tickMs);
+const timeToMargin = ratio => (bank.rate > 0 && ratio > 0 ? Math.max(0, Math.log(bank.marginThreshold / ratio) / Math.log1p(bank.rate) * tickMs) : null);
+const marginNote   = ratio => {
+  const ms = timeToMargin(ratio);
+  return ms === null ? '' : ms < 60_000 ? '<span class="dn">меньше минуты</span>' : `<span class="${ms < 3_600_000 ? 'dn' : ''}">≈ ${fmtDuration(ms)}</span>`;
+};
 
-  if (due)    due.textContent    = fmtRef(data.due);
-  if (rateEl) rateEl.textContent = `${(data.rate * 100).toFixed(3)}%/тик`;
-  if (elDebt) elDebt.textContent = fmtRef(data.due);
-
-  lastDebt = data.due;
-
-  const pct    = Math.min(Math.round((data.marginRatio || 0) * 100), 100);
-  const danger = pct >= 70;
-  const warn   = pct >= 50;
-  if (bar) {
-    bar.style.width      = pct + '%';
-    bar.style.background = danger ? '#e05252' : warn ? '#f7931a' : '#4f98a3';
+function renderBank() {
+  if (!bank || !isShown('bankView')) return;
+  const { loan, rate, maxLoan, portVal, marginRatio, marginThreshold } = bank;
+  const rateText = `${fmt(rate * 100, 3)}%/тик`;
+  document.getElementById('transferAvail').textContent = fmtRef(lastWallet?.usd || 0);
+  document.getElementById('repayForm').classList.toggle('hidden', !loan);
+  document.getElementById('loanForm').classList.toggle('hidden', !!loan);
+  if (loan) {
+    const level = marginRatio >= 0.7 ? 'bad' : marginRatio >= 0.5 ? 'warn' : '';
+    const fill  = document.getElementById('marginFill');
+    fill.style.width = `${Math.min(100, marginRatio * 100)}%`;
+    fill.className   = level;
+    document.getElementById('loanDue').textContent = fmtRef(loan.due);
+    setHtml('loanFacts', factsHtml([
+      ['Взято', loan.principal > 0 && fmtRef(loan.principal)],
+      ['Набежало процентов', loan.due > loan.principal && fmtRef(loan.due - loan.principal)],
+      ['Ставка', loan.defaulted ? 'заморожена' : rateText],
+      ['Долг через час', !loan.defaulted && `≈ ${fmtRef(debtAfter(loan.due, 3_600_000))}`],
+      ['Долг к капиталу', `${fmt(marginRatio * 100, 0)}% из ${fmt(marginThreshold * 100, 0)}%`],
+      ['До маржин-колла при тех же ценах', !loan.defaulted && marginNote(marginRatio)],
+    ]));
+    return;
   }
-  if (lbl) {
-    lbl.textContent = `Маржа: ${pct}% (маржин-колл при 80%)`;
-    lbl.style.color = danger ? '#e05252' : warn ? '#f7931a' : '';
-  }
+  document.getElementById('loanMax').textContent = fmtRef(maxLoan, 0);
+  const amount = parseFloat(document.getElementById('loanAmount').value) || 0;
+  const payout = amount * (1 - bank.fee);
+  setHtml('loanPreview', factsHtml(amount > 0 ? [
+    ['Получите на руки', fmtRef(payout)],
+    ['Комиссия за выдачу', fmtRef(amount - payout)],
+    ['Ставка', rateText],
+    ['Долг через час', `≈ ${fmtRef(debtAfter(amount, 3_600_000))}`],
+    ['До маржин-колла при тех же ценах', marginNote(amount / (portVal + payout))],
+  ] : [['Капитал в залоге', fmtRef(portVal)], ['Ставка', rateText]]));
+}
 
-  loadState();
+for (const [formId, inputId, limit] of [
+  ['loanForm',  'loanAmount',  () => bank.maxLoan],
+  ['repayForm', 'repayAmount', () => Math.min(bank.loan.due, lastWallet?.usd || 0)],
+]) {
+  const form = document.getElementById(formId), input = document.getElementById(inputId);
+  form.addEventListener('click', e => {
+    const btn = e.target.closest('[data-pct]');
+    if (!btn || !bank) return;
+    input.value = Math.floor(limit() * btn.dataset.pct) / 100;
+    // «100%» — погасить всё: пока сумма вводится, долг успевает подрасти
+    input.dataset.all = btn.dataset.pct === '100' ? '1' : '';
+    renderBank();
+  });
+  input.addEventListener('input', () => { input.dataset.all = ''; renderBank(); });
 }
 
 // ── ЗАГРУЗКА СОСТОЯНИЯ ────────────────────────────────────────────────────────
@@ -2476,40 +2622,36 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
   location.reload();
 });
 
-// ── ПЕРЕВОД ───────────────────────────────────────────────────────────────────
-document.getElementById('transferForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const to     = document.getElementById('transferTarget').value;
-  const amount = parseFloat(document.getElementById('transferAmount').value);
-  const err = document.getElementById('transferError');
-  err.textContent = '';
-  if (!to) { err.textContent = 'Выберите получателя'; return; }
-  const res = await api('POST', '/api/transfer', { to, amount });
-  if (res.error) { err.textContent = res.error; return; }
-  loadState();
-});
-
-// ── КРЕДИТ: взять ─────────────────────────────────────────────────────────────
-document.getElementById('loanForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const amount = parseFloat(document.getElementById('loanAmount').value);
-  const err = document.getElementById('loanError');
-  err.textContent = '';
-  const res = await api('POST', '/api/loan', { amount });
-  if (res.error) { err.textContent = res.error; return; }
-  loadState();
-});
-
-// ── КРЕДИТ: погасить ──────────────────────────────────────────────────────────
-document.getElementById('repayBtn').addEventListener('click', async () => {
-  const err        = document.getElementById('loanError');
-  const repayInput = document.getElementById('repayAmount');
-  err.textContent  = '';
-  const amount = repayInput && repayInput.value ? parseFloat(repayInput.value) : undefined;
-  const res = await api('POST', '/api/repay', amount ? { amount } : {});
-  if (res.error) { err.textContent = res.error; return; }
-  if (repayInput) repayInput.value = '';
-  loadState();
+// ── ПЕРЕВОД И КРЕДИТ: отправка форм ─────────────────────────────────────────
+function bankForm(formId, inputId, errorId, send) {
+  document.getElementById(formId).addEventListener('submit', async e => {
+    e.preventDefault();
+    const input = document.getElementById(inputId), err = document.getElementById(errorId);
+    const btn = e.submitter || e.target.querySelector('[type=submit]');
+    const amount = parseFloat(input.value);
+    err.textContent = '';
+    if (!(amount > 0)) { err.textContent = 'Укажи сумму'; return; }
+    btn.disabled = true; // двойное нажатие не должно отправить дважды
+    try {
+      const res = await send(amount, input);
+      if (res.error) { err.textContent = res.error; return; }
+      input.value = '';
+      await loadState();
+    } catch (_) { err.textContent = 'Нет связи с сервером'; } finally { btn.disabled = false; }
+  });
+}
+bankForm('loanForm', 'loanAmount', 'loanError', amount => api('POST', '/api/loan', { amount }));
+// Без суммы сервер гасит долг целиком
+bankForm('repayForm', 'repayAmount', 'repayError', (amount, input) =>
+  api('POST', '/api/repay', input.dataset.all && (lastWallet?.usd || 0) >= bank.loan.due ? {} : { amount }));
+bankForm('transferForm', 'transferAmount', 'transferError', async amount => {
+  const select = document.getElementById('transferTarget'), done = document.getElementById('transferDone');
+  done.textContent = '';
+  if (!select.value) return { error: 'Выберите получателя' };
+  const name = select.selectedOptions[0].textContent;
+  const res  = await api('POST', '/api/transfer', { to: select.value, amount });
+  if (!res.error) done.textContent = `Отправлено: ${fmtRef(amount)} → ${name}`;
+  return res;
 });
 
 // ── SOCKET ────────────────────────────────────────────────────────────────────
@@ -2533,6 +2675,7 @@ socket.on('priceUpdate', p => {
   updateBookMid(p);
   renderAssetList();
   if (currentAsset) { renderAssetHeader(); loadTopHolders(currentAsset); }
+  if (currentCompany) renderCompanyHead(); else renderCompanies();
   if (myProfile.uiMode === 'simple') renderSimpleAssetList();
 });
 

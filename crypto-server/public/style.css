@@ -360,13 +360,92 @@ col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spar
 .side-switch .side-buy.on{background:var(--ok);color:var(--on-ok);}
 .side-switch .side-sell.on{background:var(--dan);color:#fff;}
 
+/* ===== КОМПАНИИ И БАНК ===== */
+.page-head{display:flex;align-items:flex-end;gap:14px;border-bottom:1px solid var(--bd);}
+.page-head .market-nav{flex:1;margin-top:0;border-bottom:none;}
+.page-head .btn{flex-shrink:0;margin-bottom:8px;}
+.tab-count{font-size:13px;color:var(--mu);}
+.hint{font-size:12px;line-height:1.5;color:var(--mu);margin-top:12px;}
+.trade-form .hint{margin-top:0;}
+.empty-note{padding:28px 0;text-align:center;font-size:13px;color:var(--mu);}
+.banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:14px;padding:12px 14px;border:1px solid var(--bd);border-left:3px solid var(--pri);border-radius:10px;background:var(--sf);font-size:13px;}
+.banner.hidden{display:none;}
+.chip{padding:3px 9px;border-radius:7px;background:var(--sf2);color:var(--mu);font-size:12px;font-weight:600;white-space:nowrap;}
+.chip.good{color:var(--ok);}
+.chip.bad{color:var(--dan);}
+.chip.mine{color:var(--pri);}
+.big-num{font-size:26px;font-weight:800;letter-spacing:-.6px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.btn-block{display:block;width:100%!important;text-align:center;text-decoration:none;}
+.asset-head .btn-block{margin-top:12px;}
+.btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;}
+.btn-row.hidden{display:none;}
+.plain-facts div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:13px;}
+.plain-facts dt{color:var(--mu);}
+.plain-facts dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;}
+.plain-facts:empty{display:none;}
+.plain-facts + form{margin-top:10px;}
+.company-table .asset-link{overflow:hidden;text-overflow:ellipsis;}
+.err-msg:empty{min-height:0;margin-top:0;}
+
+.company-table .coin-text .coin-name{display:flex;gap:6px;}
+.company-table :is(th,td):not(.k-name){text-align:right;}
+.company-table .k-price{width:140px;}.company-table .k-h24{width:105px;}.company-table .k-cap{width:155px;}
+.company-table .k-cash{width:145px;}.company-table .k-plant{width:210px;}.company-table .k-mine{width:150px;}
+.dot{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--fa);}
+.dot.good{background:var(--ok);}
+@media(max-width:1180px){.company-table .k-cap{display:none;}}
+@media(max-width:1000px){.company-table .k-plant{display:none;}}
+@media(max-width:760px){.company-table .k-cash{display:none;}}
+@media(max-width:560px){.company-table .k-h24{display:none;}.company-table .k-price{width:86px;}.company-table .k-mine{width:106px;}.company-table .k-mine .cell-note{font-size:11px;letter-spacing:-.2px;}}
+
+.company-main{grid-area:chart/chart/lower/lower;display:flex;flex-direction:column;gap:14px;min-width:0;}
+.contract-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px;}
+.contract-head h2{margin:0;overflow-wrap:anywhere;}
+#plantTitle{font-size:16px;}
+.level-row{display:flex;align-items:center;gap:12px;margin-bottom:10px;font-size:13px;color:var(--mu);white-space:nowrap;}
+.level-bar{display:flex;gap:3px;flex:1;max-width:320px;}
+.level-bar i{flex:1;height:6px;border-radius:3px;background:var(--sf3);}
+.level-bar i.on{background:var(--pri);}
+.plain-facts-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));column-gap:32px;}
+.stock-table td:not(:first-child),.stock-table th:not(:first-child){text-align:right;}
+.stock-table .coin-badge{width:24px;height:24px;font-size:11px;}
+.stock-table .stock-coin{display:flex;align-items:center;gap:8px;font-weight:600;}
+.stock-table .stock-act{white-space:nowrap;}
+@media(max-width:640px){
+  .stock-table .s-wide,.stock-table .coin-badge{display:none;}
+  .stock-table :is(th,td){padding-left:4px;padding-right:4px;}
+  .stock-table .stock-act{white-space:normal;width:84px;}
+  .stock-table .stock-act .buy-btn{width:100%;margin:2px 0;}
+}
+.stock-act .buy-btn{padding:5px 10px;font-size:12px;margin-left:4px;}
+.contract-line{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--bd);font-size:13px;}
+.contract-line:last-child{border-bottom:none;}
+.contract-line b{white-space:nowrap;}
+
+.contract-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px;align-items:start;margin-top:14px;}
+.contract-card h2{font-size:15px;}
+.contract-card p{font-size:13px;margin:-4px 0 10px;overflow-wrap:anywhere;}
+.contract-card .muted{font-size:12px;}
+.contract-card form{margin-top:10px;}
+.contract-money{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;}
+.contract-money div{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:8px;background:var(--sf2);font-variant-numeric:tabular-nums;}
+
+.wide-dialog{width:min(620px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow-y:auto;}
+
+.bank-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;max-width:980px;margin:0 auto;}
+@media(max-width:760px){.bank-grid{grid-template-columns:minmax(0,1fr);}}
+.margin-bar{position:relative;height:8px;border-radius:4px;background:var(--sf3);}
+.margin-bar span{display:block;height:100%;width:0;border-radius:4px;background:var(--ok);transition:width .4s;}
+.margin-bar span.warn{background:var(--warn);}
+.margin-bar span.bad{background:var(--dan);}
+.margin-bar i{position:absolute;left:80%;top:-3px;width:2px;height:14px;background:var(--txt);}
+
 /* ===== CHART ===== */
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
 .ctab{border:1px solid var(--bd);background:var(--sf2);border-radius:999px;padding:6px 12px;min-height:30px;font-size:12px;font-weight:600;transition:background .15s,color .15s;}
 .ctab.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
 .ctab:hover:not(.on){background:var(--sf3);}
 .chart-bar{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
-.asset-page .err-msg:empty{display:none;}
 .chart-info{font-size:12px;margin-top:6px;}
 .chart-info:empty{display:none;}
 .cw,#priceChart{position:relative;width:100%;height:clamp(320px,52vh,520px);}
@@ -429,8 +508,6 @@ button.input-unit{color:var(--pri);}
 .trade-btn-main.sell{background:var(--dan);color:#fff;}
 .trade-btn-main.sell:hover{background:var(--danh);}
 .trade-preset-btn.on{border-color:var(--pri);color:var(--pri);}
-/* Кредит */
-.loan-row{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:5px;}
 
 /* ===== ЛИМИТНЫЕ ОРДЕРА ===== */
 .orders-locked{font-size:12px;color:var(--mu);margin:10px 0 2px;min-height:16px;}

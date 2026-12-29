@@ -427,7 +427,7 @@ router.post('/transfer', auth, async (req, res) => {
 // ── КРЕДИТЫ ────────────────────────────────────────────────────────────────────
 router.get('/loan/info', auth, async (req, res) => {
   try {
-    const { computeLoanRate, computeMarginRatio, portfolioValue, MAX_LOAN_RATIO, MARGIN_THRESHOLD } = require('../game/bank');
+    const { computeLoanRate, computeMarginRatio, portfolioValue, MAX_LOAN_RATIO, MARGIN_THRESHOLD, LOAN_ORIGINATION_FEE } = require('../game/bank');
     const rate    = computeLoanRate(priceHistory);
     const wallet  = await db.wallets.findOne({ username: req.session.username });
     const prices  = await getAllPrices();
@@ -436,7 +436,7 @@ router.get('/loan/info', auth, async (req, res) => {
     const maxLoan = Math.floor(portVal * MAX_LOAN_RATIO);
     const loan    = await db.loans.findOne({ username: req.session.username, paid: { $ne: true } });
     const marginRatio = loan ? computeMarginRatio(wallet, prices, coins, loan.due) : 0;
-    res.json({ loan: loan || null, rate: loan && loan.defaulted ? 0 : rate, maxLoan, portVal, marginThreshold: MARGIN_THRESHOLD, marginRatio });
+    res.json({ loan: loan || null, rate: loan && loan.defaulted ? 0 : rate, maxLoan, portVal, marginThreshold: MARGIN_THRESHOLD, marginRatio, fee: LOAN_ORIGINATION_FEE });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 

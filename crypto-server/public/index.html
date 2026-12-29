@@ -230,7 +230,7 @@
     <form id="quickBuyForm" class="compact-form">
       <div class="qb-head">
         <h2 id="quickBuyTitle"></h2>
-        <button type="button" class="qb-close" id="quickBuyClose" aria-label="Закрыть окно">✕</button>
+        <button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button>
       </div>
       <div class="muted" id="quickBuyPrice"></div>
       <label class="fld">Сумма (USC)<input id="quickBuyUsd" type="number" step="any" min="0" placeholder="100"></label>
@@ -248,55 +248,53 @@
 
   <!-- BANK VIEW -->
   <div id="bankView" class="hidden section-gap">
-    <div class="g2">
+    <div class="bank-grid">
 
-      <!-- Transfer -->
-      <div class="card">
-        <h2>💸 Перевод</h2>
-        <form id="transferForm" class="compact-form">
-          <div class="fld"><label class="lbl">Получатель</label><select id="transferTarget"></select></div>
-          <div class="fld"><label class="lbl">Сумма (USC)</label><input id="transferAmount" type="number" step="any" min="0.01" placeholder="100"></div>
-          <div id="transferError" class="err-msg"></div>
-          <button type="submit" class="btn btn-primary btn-sm">Перевести</button>
+      <section class="card">
+        <h2>Кредит</h2>
+        <!-- Долг есть -->
+        <form id="repayForm" class="trade-form hidden" novalidate>
+          <div class="hint">Ваш долг</div>
+          <div class="big-num" id="loanDue">—</div>
+          <div class="margin-bar"><span id="marginFill"></span><i title="Порог маржин-колла"></i></div>
+          <dl id="loanFacts" class="plain-facts"></dl>
+          <label class="input-box"><span>Вернуть</span><input id="repayAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+          <div class="trade-presets" data-presets>
+            <button type="button" class="trade-preset-btn" data-pct="25">25%</button><button type="button" class="trade-preset-btn" data-pct="50">50%</button>
+            <button type="button" class="trade-preset-btn" data-pct="75">75%</button><button type="button" class="trade-preset-btn" data-pct="100">100%</button>
+          </div>
+          <div class="err-msg" id="repayError" role="alert"></div>
+          <button type="submit" class="btn btn-primary trade-btn-main">Погасить</button>
         </form>
-      </div>
-
-      <!-- Loan -->
-      <div class="card">
-        <h2>🏦 Кредит</h2>
-        <div id="loanError" class="err-msg"></div>
-        <!-- Активный кредит -->
-        <div id="loanActivePanel" style="display:none">
-          <div class="loan-row"><span class="lbl-inline">Долг</span><span id="loanDueDisplay" style="font-weight:700"></span></div>
-          <div class="loan-row"><span class="lbl-inline">Ставка</span><span id="loanRateDisplay" style="color:var(--warn)"></span></div>
-          <div style="height:7px;background:var(--sf2);border-radius:999px;overflow:hidden;margin:8px 0 3px">
-            <div id="marginBarFill" style="height:100%;width:0%;background:var(--pri);border-radius:999px;transition:width .4s,background .3s"></div>
+        <!-- Долга нет -->
+        <form id="loanForm" class="trade-form" novalidate>
+          <div class="hint">Можно взять</div>
+          <div class="big-num" id="loanMax">—</div>
+          <label class="input-box"><span>Сумма</span><input id="loanAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+          <div class="trade-presets" data-presets>
+            <button type="button" class="trade-preset-btn" data-pct="25">25%</button><button type="button" class="trade-preset-btn" data-pct="50">50%</button>
+            <button type="button" class="trade-preset-btn" data-pct="75">75%</button><button type="button" class="trade-preset-btn" data-pct="100">100%</button>
           </div>
-          <div id="marginLabel" style="font-size:12px;color:var(--mu);margin-bottom:10px"></div>
-          <div class="fld" style="margin-bottom:8px">
-            <label class="lbl">Частичное погашение (USC)</label>
-            <input id="repayAmount" type="number" step="any" min="0.01" placeholder="Пусто — погасить полностью">
-          </div>
-          <button id="repayBtn" class="btn btn-primary btn-sm">Погасить долг</button>
-        </div>
-        <!-- Новый кредит -->
-        <div id="loanNewPanel">
-          <p id="loanRateNote" style="font-size:12px;color:var(--mu);margin-bottom:8px"></p>
-          <form id="loanForm" class="compact-form">
-            <div class="fld">
-              <label class="lbl">Сумма (USC)</label>
-              <input id="loanAmount" type="number" step="any" min="100" placeholder="до 0 USC">
-              <div id="loanLimitBar" style="display:none;height:6px;background:var(--sf2);border-radius:999px;overflow:hidden;margin-top:6px">
-                <div id="loanLimitFill" style="height:100%;width:0%;background:var(--pri);border-radius:999px;transition:width .2s,background .2s"></div>
-              </div>
-              <div id="loanLimitLabel" style="font-size:12px;margin-top:4px;color:var(--mu)"></div>
-            </div>
-            <button type="submit" class="btn btn-primary btn-sm">Взять кредит</button>
-          </form>
-        </div>
-      </div>
+          <dl id="loanPreview" class="plain-facts"></dl>
+          <div class="err-msg" id="loanError" role="alert"></div>
+          <button type="submit" class="btn btn-primary trade-btn-main">Взять кредит</button>
+        </form>
+        <p class="hint">Проценты добавляются к долгу каждый тик. Если долг дойдёт до 80% вашего капитала, биржа сама продаст все активы и заберёт долг.</p>
+      </section>
 
-    </div><!-- /g2 -->
+      <section class="card">
+        <h2>Перевод</h2>
+        <form id="transferForm" class="trade-form" novalidate>
+          <div class="trade-row"><span>Доступно</span><b id="transferAvail">—</b></div>
+          <label class="fld">Получатель<select id="transferTarget"></select></label>
+          <label class="input-box"><span>Сумма</span><input id="transferAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+          <div class="err-msg" id="transferError" role="alert"></div>
+          <button type="submit" class="btn btn-primary trade-btn-main">Перевести</button>
+          <div class="trade-done" id="transferDone" role="status"></div>
+        </form>
+      </section>
+
+    </div>
   </div><!-- /bankView -->
 
   <!-- TREEMAP VIEW -->
@@ -317,131 +315,173 @@
 
   <!-- COMPANIES VIEW -->
   <div id="companiesView" class="hidden section-gap">
-    <div class="card section-gap">
-      <h2>🏢 Компании</h2>
-      <div class="muted" style="font-size:12px">
-        Раз в час 1% кассы делится на все акции. Часть за акции, которые лежат на бирже, остаётся в кассе.
-        Касса растёт от взносов и от комиссии за торговлю акциями.
+    <div class="page-head">
+      <div class="market-nav" id="companiesTabs">
+        <button type="button" class="market-tab on" data-route="#/companies">Компании</button>
+        <button type="button" class="market-tab" data-route="#/companies/contracts">Контракты <span id="contractsCount" class="tab-count"></span></button>
       </div>
-      <div id="companiesEmpty" class="lbl-inline hidden" style="margin-top:10px">Доступных вам компаний пока нет.</div>
+      <button type="button" class="btn btn-primary btn-sm hidden" id="foundingOpen">Основать компанию</button>
+      <button type="button" class="btn btn-primary btn-sm hidden" id="contractOpen">Новый контракт</button>
     </div>
-    <div id="companiesList" class="g2 section-gap"></div>
 
-    <div id="foundingCard" class="card section-gap hidden">
-      <h2>🏢 Основать свою компанию</h2>
-      <div id="foundingStatus" style="font-size:13px"></div>
-      <button type="button" class="btn btn-secondary btn-sm hidden" id="foundingCancel" style="margin-top:10px">Отозвать заявку</button>
-      <form id="foundingForm" class="hidden" style="margin-top:10px">
-        <div class="muted" style="font-size:12px;margin-bottom:10px">
-          Заявку рассматривает администратор, деньги спишутся только после одобрения. Вложенное идёт в кассу компании, половина акций достаётся вам, половина поступает на биржу.
-          Свои акции нельзя продавать 7 дней, потом каждый день становится доступна десятая часть. Цена акций следует за имуществом компании: кассой, заводом и складом.
-        </div>
-        <div class="g2">
-          <label class="fld">Название<input name="name" type="text" minlength="3" maxlength="40" required></label>
-          <label class="fld">Тикер<input name="ticker" type="text" minlength="2" maxlength="8" required style="text-transform:uppercase"></label>
-          <label class="fld">Что производить<select name="resource" required></select></label>
-          <label class="fld">Кто может покупать акции<select name="visibility"><option value="public">Все игроки и боты</option><option value="private">Только я и мои союзы</option></select></label>
-          <label class="fld">Вложить в кассу (USC)<input name="amount" type="number" step="any" required></label>
-          <label class="fld">Иконка, ссылка (необязательно)<input name="icon" type="url" maxlength="500" placeholder="https://.../logo.png"></label>
-        </div>
-        <div id="foundingHint" class="lbl-inline" style="margin:10px 0"></div>
-        <button type="submit" class="btn btn-primary btn-sm">Отправить заявку</button>
-        <div id="foundingError" class="err-msg"></div>
-      </form>
-    </div>
-    <template id="companyTpl">
-      <div class="card">
-        <h2 data-f="title"></h2>
-        <div class="loan-row"><span class="lbl-inline">В кассе</span><span data-f="cash" style="font-weight:700"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Владелец</span><span data-f="owner"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Ваши акции</span><span data-f="shares"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Заморожено как доля основателя</span><span data-f="lock"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Следующие дивиденды</span><span data-f="next"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Из них вам</span><span data-f="mine"></span></div>
-        <div data-f="stock"></div>
-        <form class="compact-form" style="margin-top:10px">
-          <div class="fld"><label class="lbl">Внести в кассу (USC)</label><input type="number" step="any" min="0.01" placeholder="1000"></div>
-          <button type="submit" class="btn btn-primary btn-sm">Внести</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-trade>Торговать акциями</button>
-          <div class="err-msg" data-f="error"></div>
-        </form>
-        <div data-f="plant" class="hidden" style="margin-top:6px;padding-top:12px;border-top:1px solid var(--bd)">
-          <h2 data-f="pTitle"></h2>
-          <div class="loan-row"><span class="lbl-inline">Состояние</span><span data-f="pState" style="font-weight:700"></span></div>
-          <div class="loan-row"><span class="lbl-inline">Уровень</span><span data-f="pLevel"></span></div>
-          <div class="loan-row"><span class="lbl-inline">Выпуск в час</span><span data-f="pOutput"></span></div>
-          <div class="loan-row"><span class="lbl-inline">Расходы в час</span><span data-f="pCost"></span></div>
-          <div class="loan-row"><span class="lbl-inline">Сырьё в час</span><span data-f="pInputs"></span></div>
-          <div class="loan-row"><span class="lbl-inline">Прибыль в час по рынку</span><span data-f="pProfit" style="font-weight:700"></span></div>
-          <div class="loan-row"><span class="lbl-inline">Следующая партия</span><span data-f="pNext"></span></div>
-          <div class="loan-row"><span class="lbl-inline">Прошлая партия</span><span data-f="pLast"></span></div>
-          <div data-f="pOwner" class="compact-form" style="margin-top:10px">
-            <form data-f="pBuy" class="compact-form">
-              <label class="fld">Купить сырьё<select></select></label>
-              <input type="number" step="any" min="0" aria-label="Количество">
-              <button type="submit" class="btn btn-secondary btn-sm">Купить на склад</button>
-            </form>
-            <button type="button" class="btn btn-primary btn-sm" data-f="pBuild"></button>
-            <button type="button" class="btn btn-secondary btn-sm" data-f="pToggle"></button>
-            <div class="err-msg" data-f="pError"></div>
-          </div>
-        </div>
+    <!-- Список компаний -->
+    <div id="companiesPane">
+      <div id="foundingBanner" class="banner hidden">
+        <span id="foundingStatus"></span>
+        <button type="button" class="btn btn-secondary btn-sm hidden" id="foundingCancel">Отозвать заявку</button>
       </div>
-    </template>
+      <table class="asset-list-table company-table">
+        <thead><tr>
+          <th class="k-name">Компания</th><th class="k-price">Цена акции</th><th class="k-h24">24 ч</th><th class="k-cap">Капитализация</th>
+          <th class="k-cash">Касса</th><th class="k-plant">Производство</th><th class="k-mine">Ваша доля</th>
+        </tr></thead>
+        <tbody id="companiesBody"></tbody>
+      </table>
+      <p class="hint">Раз в час 1% кассы делится на все акции. Часть за акции, которые лежат на бирже, остаётся в кассе. Касса растёт от взносов и от комиссии за торговлю акциями.</p>
+    </div>
 
-    <div class="card section-gap">
-      <h2>📜 Контракты</h2>
-      <div class="muted" style="font-size:12px">
-        Берёт контракт компания: залог и закупка оплачиваются из её кассы, награда приходит туда же.
-        Не успели в срок — залог достаётся заказчику, купленные монеты остаются на складе компании.
+    <!-- Контракты -->
+    <div id="contractsPane" class="hidden">
+      <div class="seg section-gap" id="contractFilter">
+        <button type="button" class="seg-btn on" data-filter="all">Все</button>
+        <button type="button" class="seg-btn" data-filter="open">Свободные</button>
+        <button type="button" class="seg-btn" data-filter="mine">Мои</button>
       </div>
-      <div id="contractsEmpty" class="lbl-inline hidden" style="margin-top:10px">Контрактов пока нет.</div>
-      <details id="newContract" class="hidden" style="margin-top:10px">
-        <summary style="cursor:pointer;font-size:13px;font-weight:600">Заказать от имени своей компании</summary>
-        <form id="newContractForm" class="compact-form" style="margin-top:10px">
-          <label class="fld">Компания-заказчик<select name="customer"></select></label>
-          <label class="fld">Вид
-            <select name="type">
-              <option value="supply">Поставка монет</option>
-              <option value="story">Сюжетное задание (решает ГМ)</option>
-            </select>
-          </label>
-          <label class="fld" data-for="supply">Монета<select name="coin"></select></label>
-          <label class="fld" data-for="supply">Количество<input name="amount" type="number" step="any" min="0.0001" placeholder="1000"></label>
-          <label class="fld hidden" data-for="story">Название<input name="title" type="text" maxlength="80" placeholder="Охранять караван"></label>
-          <label class="fld">Описание<input name="description" type="text" maxlength="500"></label>
-          <label class="fld">Награда (USC, уйдёт из кассы сразу)<input name="reward" type="number" step="any" min="1" required></label>
-          <label class="fld">Залог исполнителя (USC)<input name="deposit" type="number" step="any" min="0" value="0"></label>
-          <label class="fld">Срок после взятия (часов)<input name="hours" type="number" step="any" min="0.1" max="720" value="24" required></label>
-          <div class="lbl-inline" data-f="hint"></div>
-          <button type="submit" class="btn btn-primary btn-sm">Создать контракт</button>
-          <div class="err-msg" data-f="error"></div>
-        </form>
-      </details>
+      <div id="contractsEmpty" class="empty-note hidden">Контрактов пока нет.</div>
+      <div id="contractsList" class="contract-grid"></div>
+      <p class="hint">Берёт контракт компания: залог и закупка оплачиваются из её кассы, награда приходит туда же. Не успели в срок — залог достаётся заказчику, купленные монеты остаются на складе компании.</p>
     </div>
-    <div id="contractsList" class="g2 section-gap"></div>
     <template id="contractTpl">
-      <div class="card">
-        <h2 data-f="title"></h2>
-        <div class="muted" data-f="description" style="font-size:12px;margin-bottom:8px;overflow-wrap:anywhere"></div>
-        <div class="loan-row"><span class="lbl-inline">Состояние</span><span data-f="status" style="font-weight:700"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Заказчик</span><span data-f="customer"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Исполнитель</span><span data-f="executor"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Награда</span><span data-f="reward" style="font-weight:700"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Залог</span><span data-f="deposit"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Срок</span><span data-f="time"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Сдано</span><span data-f="progress"></span></div>
-        <div class="loan-row"><span class="lbl-inline">Закупка остатка сейчас</span><span data-f="cost"></span></div>
-        <form class="compact-form" style="margin-top:10px">
+      <article class="card contract-card">
+        <div class="contract-head"><h2 data-f="title"></h2><span class="chip" data-f="status"></span></div>
+        <p class="muted" data-f="description"></p>
+        <div class="contract-money"><div><span class="muted">Награда</span><b data-f="reward"></b></div><div><span class="muted">Залог</span><b data-f="deposit"></b></div></div>
+        <dl class="plain-facts" data-f="facts"></dl>
+        <form class="trade-form" novalidate>
           <label class="fld" data-a="company">Компания-исполнитель<select></select></label>
-          <label class="fld" data-a="amount">Сколько сдать<input type="number" step="any" min="0"></label>
-          <div class="lbl-inline" data-a="hint"></div>
+          <label class="input-box" data-a="amount"><span>Сколько сдать</span><input type="number" step="any" min="0"></label>
+          <div class="muted" data-a="hint"></div>
+          <div class="err-msg" data-f="error" role="alert"></div>
           <button type="submit" class="btn btn-primary btn-sm" data-a="submit"></button>
-          <div class="err-msg" data-f="error"></div>
         </form>
-      </div>
+      </article>
     </template>
   </div><!-- /companiesView -->
+
+  <!-- СТРАНИЦА КОМПАНИИ -->
+  <div id="companyView" class="hidden asset-page">
+    <div class="asset-info">
+      <section class="asset-head">
+        <a class="back-link" href="#/companies">← Все компании</a>
+        <div class="asset-title-row">
+          <span id="companyIcon"></span>
+          <h1 id="companyName" class="asset-title"></h1>
+          <span id="companyTicker" class="muted"></span>
+        </div>
+        <div class="asset-price-row">
+          <span id="companyPrice" class="asset-price-big"></span>
+          <span id="companyChange" class="asset-change-big"></span>
+        </div>
+        <a id="companyTrade" class="btn btn-primary btn-block">Торговать акциями</a>
+      </section>
+      <section class="asset-facts-box"><dl id="companyFacts" class="asset-facts"></dl></section>
+    </div>
+
+    <div class="company-main">
+      <section class="card" id="plantCard">
+        <div class="contract-head"><h2 id="plantTitle"></h2><span id="plantState" class="chip"></span></div>
+        <div id="plantLevel" class="level-row"></div>
+        <dl id="plantFacts" class="plain-facts plain-facts-2"></dl>
+        <div id="plantOwner" class="btn-row">
+          <button type="button" class="btn btn-primary btn-sm" id="plantBuild"></button>
+          <button type="button" class="btn btn-secondary btn-sm" id="plantToggle"></button>
+        </div>
+        <div class="err-msg" id="plantError" role="alert"></div>
+      </section>
+      <section class="card">
+        <h2>Склад</h2>
+        <table class="stock-table">
+          <thead><tr><th>Актив</th><th>На складе</th><th class="s-wide">В час</th><th>Запас</th><th class="s-wide">Стоимость</th><th></th></tr></thead>
+          <tbody id="stockBody"></tbody>
+        </table>
+      </section>
+      <section class="card">
+        <h2>Контракты компании</h2>
+        <div id="companyContracts"></div>
+      </section>
+    </div>
+
+    <div class="asset-side">
+      <section class="card">
+        <h2>Касса</h2>
+        <div class="big-num" id="companyCash">—</div>
+        <dl id="companyDividends" class="plain-facts"></dl>
+        <form id="depositForm" class="trade-form" novalidate>
+          <label class="input-box"><span>Взнос</span><input id="depositAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+          <div class="err-msg" id="depositError" role="alert"></div>
+          <button type="submit" class="btn btn-secondary btn-sm btn-block">Внести в кассу</button>
+          <div class="trade-done" id="depositDone" role="status"></div>
+        </form>
+        <p class="hint">Взнос увеличивает кассу компании, забрать его обратно нельзя.</p>
+      </section>
+    </div>
+  </div><!-- /companyView -->
+
+  <!-- Закупка сырья и продажа со склада -->
+  <dialog id="stockDialog" class="quick-buy">
+    <form id="stockForm" class="trade-form" novalidate>
+      <div class="qb-head"><h2 id="stockTitle"></h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+      <div class="trade-row"><span id="stockAvailLbl"></span><b id="stockAvail"></b></div>
+      <label class="input-box"><span>Кол-во</span><input id="stockAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit" id="stockUnit"></span></label>
+      <div class="trade-presets" id="stockPresets"></div>
+      <div class="trade-summary" id="stockSummary"></div>
+      <div class="err-msg" id="stockError" role="alert"></div>
+      <button type="submit" class="btn trade-btn-main" id="stockSubmit"></button>
+    </form>
+  </dialog>
+
+  <dialog id="foundingDialog" class="quick-buy wide-dialog">
+    <form id="foundingForm" class="trade-form">
+      <div class="qb-head"><h2>Основать свою компанию</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+      <p class="hint">Заявку рассматривает администратор, деньги спишутся только после одобрения. Вложенное идёт в кассу компании, половина акций достаётся вам, половина поступает на биржу. Свои акции нельзя продавать 7 дней, потом каждый день становится доступна десятая часть. Цена акций следует за имуществом компании: кассой, заводом и складом.</p>
+      <div class="g2">
+        <label class="fld">Название<input name="name" type="text" minlength="3" maxlength="40" required></label>
+        <label class="fld">Тикер<input name="ticker" type="text" minlength="2" maxlength="8" required style="text-transform:uppercase"></label>
+        <label class="fld">Что производить<select name="resource" required></select></label>
+        <label class="fld">Кто может покупать акции<select name="visibility"><option value="public">Все игроки и боты</option><option value="private">Только я и мои союзы</option></select></label>
+        <label class="fld">Вложить в кассу (USC)<input name="amount" type="number" step="any" required></label>
+        <label class="fld">Иконка, ссылка (необязательно)<input name="icon" type="url" maxlength="500" placeholder="https://.../logo.png"></label>
+      </div>
+      <div id="foundingHint" class="muted"></div>
+      <div id="foundingError" class="err-msg" role="alert"></div>
+      <button type="submit" class="btn btn-primary trade-btn-main">Отправить заявку</button>
+    </form>
+  </dialog>
+
+  <dialog id="contractDialog" class="quick-buy wide-dialog">
+    <form id="newContractForm" class="trade-form">
+      <div class="qb-head"><h2>Новый контракт</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+      <div class="g2">
+        <label class="fld">Компания-заказчик<select name="customer"></select></label>
+        <label class="fld">Вид
+          <select name="type">
+            <option value="supply">Поставка монет</option>
+            <option value="story">Сюжетное задание (решает ГМ)</option>
+          </select>
+        </label>
+        <label class="fld" data-for="supply">Монета<select name="coin"></select></label>
+        <label class="fld" data-for="supply">Количество<input name="amount" type="number" step="any" min="0.0001" placeholder="1000"></label>
+        <label class="fld hidden" data-for="story">Название<input name="title" type="text" maxlength="80" placeholder="Охранять караван"></label>
+        <label class="fld">Описание<input name="description" type="text" maxlength="500"></label>
+        <label class="fld">Награда (USC, уйдёт из кассы сразу)<input name="reward" type="number" step="any" min="1" required></label>
+        <label class="fld">Залог исполнителя (USC)<input name="deposit" type="number" step="any" min="0" value="0"></label>
+        <label class="fld">Срок после взятия (часов)<input name="hours" type="number" step="any" min="0.1" max="720" value="24" required></label>
+      </div>
+      <div class="muted" data-f="hint"></div>
+      <div class="err-msg" data-f="error" role="alert"></div>
+      <button type="submit" class="btn btn-primary trade-btn-main">Создать контракт</button>
+    </form>
+  </dialog>
 
   <!-- AMM VIEW (альтернативный/свободный рынок) -->
   <div id="ammView" class="hidden section-gap">
@@ -480,7 +520,7 @@
       </section>
       <section class="asset-facts-box">
         <dl id="assetFacts" class="asset-facts"></dl>
-        <a id="assetCompanyLink" class="btn btn-secondary btn-sm hidden" href="#/companies">Касса и контракты компании</a>
+        <a id="assetCompanyLink" class="btn btn-secondary btn-sm hidden" href="#/companies">Страница компании</a>
       </section>
     </div>
 

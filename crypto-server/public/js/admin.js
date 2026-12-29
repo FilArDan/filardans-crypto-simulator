@@ -1241,7 +1241,7 @@ async function changeCompanyCash(ticker) {
 }
 
 async function deleteCompany(ticker) {
-  if (!confirm(`Ликвидировать компанию ${ticker}?\nКасса будет разделена между держателями, а их акции выкуплены по текущей рыночной цене.`)) return;
+  if (!confirm(`Ликвидировать компанию ${ticker}?\nКасса будет разделена между держателями, а акции исчезнут без выкупа.`)) return;
   const r   = await fetch(`/api/admin/company/${encodeURIComponent(ticker)}`, { method: 'DELETE' });
   const res = await r.json();
   if (res.error) { alert(res.error); return; }

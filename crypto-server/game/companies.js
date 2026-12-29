@@ -111,11 +111,6 @@ async function updateCompany(ticker, { revenuePerTick, ownerNation, icon }) {
   return db.companies.findOne({ ticker: t });
 }
 
-// ── Удаление компании (акции выкупаются по рыночной цене, как обычная монета) ─
-async function deleteCompany(ticker) {
-  await db.companies.remove({ ticker: String(ticker || '').toUpperCase() }, {});
-}
-
 // ── Список компаний с рыночными данными ──────────────────────────────────────
 // Игроку (username передан) возвращаются только доступные ему компании —
 // приватные видны лишь государству-владельцу, союзные — владельцу и
@@ -269,26 +264,32 @@ async function processCompanies(io) {
   }
 }
 
-// ── Ликвидация: касса целиком уходит держателям, а без них — бирже ───────────
-// Вызывать до выкупа акций и после снятия ордеров.
-async function closeCompanyCash(ticker, io) {
+// ── Ликвидация ───────────────────────────────────────────────────────────────
+// Касса целиком уходит держателям, а без них — бирже. Сами акции просто
+// исчезают: биржа за них ничего не платит, ведь деньги за долю владельца лежат
+// в кассе, и выкуп оплатил бы её второй раз.
+// Вызывать после снятия ордеров. Возвращает, сколько получили держатели.
+async function closeCompany(ticker, io) {
   const company = await db.companies.findOne({ ticker });
-  if (!company || !(company.cash > 0)) return 0;
-  const { paid } = await payHolders(company, company.cash, 0, io);
-  await db.companies.update({ ticker }, { $set: { cash: 0 } });
-  if (company.cash - paid > 0)
-    await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: company.cash - paid } });
+  const cash    = company.cash || 0;
+  const { paid } = cash > 0 ? await payHolders(company, cash, 0, io) : { paid: 0 };
+  if (cash - paid > 0)
+    await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: cash - paid } });
+
+  await db.wallets.update({}, { $set: { [ticker]: 0 } }, { multi: true });
+  await db.bots.update({}, { $unset: { [`held.${ticker}`]: '', [`avgP.${ticker}`]: '' } }, { multi: true });
+  await db.prices.remove({ coin: ticker }, {});
+  await db.companies.remove({ ticker }, {});
   return paid;
 }
 
 module.exports = {
   createCompany,
   updateCompany,
-  deleteCompany,
   listCompanies,
   depositToCompany,
   adjustCompanyCash,
   shareTradeFee,
   processCompanies,
-  closeCompanyCash,
+  closeCompany,
 };

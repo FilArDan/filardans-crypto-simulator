@@ -783,7 +783,7 @@ const LANG_EN = {
   'Нет союзов': 'No unions',
   'Ликвидировать компанию': 'Liquidate the company',
   'Ликвидировать компанию {}?': 'Liquidate the company {}?',
-  'Касса будет разделена между держателями, а их акции выкуплены по текущей рыночной цене.': 'The treasury will be split among shareholders, and their shares bought back at the current market price.',
+  'Касса будет разделена между держателями, а акции исчезнут без выкупа.': 'The treasury will be split among shareholders, and the shares will disappear without a buyback.',
   'Изменить кассу ($, минус — изъять):': 'Change the treasury ($, minus to take out):',
   'Листинг на союз': 'List on a union',
   'Вынести': 'List',

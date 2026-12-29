@@ -9,8 +9,8 @@ const {
   cancelOrdersForCoin, cancelOrdersForUser, MAX_OPEN_ORDERS,
 } = require('../game/orders');
 const {
-  createCompany, updateCompany, deleteCompany, listCompanies,
-  depositToCompany, adjustCompanyCash, shareTradeFee, closeCompanyCash,
+  createCompany, updateCompany, listCompanies,
+  depositToCompany, adjustCompanyCash, shareTradeFee, closeCompany,
 } = require('../game/companies');
 const contracts = require('../game/contracts');
 const production = require('../game/production');
@@ -1075,9 +1075,9 @@ router.post('/admin/coin/create', auth, adminOnly, async (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
-// Снимает ордера, выкупает актив у всех держателей по рыночной цене и удаляет
-// его из db.prices/db.priceHistory. Общий шаг для удаления монеты, компании и
-// союзного токена — с точки зрения рынка это один и тот же тикер.
+// Снимает ордера, выкупает монету у всех держателей по рыночной цене и удаляет
+// её из db.prices. Для компаний не годится: их держатели получают кассу
+// (см. closeCompany в game/companies.js).
 // fundingAccount — чей кошелёк финансирует выкуп (обычно EXCHANGE, но для
 // союзного токена это резерв самого союза).
 async function buybackAndRemoveAsset(ticker, io, fundingAccount = EXCHANGE_USERNAME) {
@@ -1179,12 +1179,12 @@ router.delete('/admin/company/:ticker', auth, adminOnly, async (req, res) => {
   try {
     const ticker = (req.params.ticker || '').toUpperCase();
     const io = req.app.get('io');
-    await cancelOrdersForCoin(ticker, io); // акции из ордеров тоже участвуют в разделе кассы
+    if (!(await db.companies.findOne({ ticker }))) return res.status(404).json({ error: 'Компания не найдена' });
+    // Акции из ордеров и пула DEX тоже участвуют в разделе кассы
+    await cancelOrdersForCoin(ticker, io);
+    if (await amm.getPool(ticker)) await amm.deletePool(ticker, { force: true });
     await contracts.releaseCompany(ticker, io); // залоги, награды и склад — в кассу до её раздела
-    const shared = await closeCompanyCash(ticker, io);
-    const removed = await buybackAndRemoveAsset(ticker, io);
-    if (!removed) return res.status(404).json({ error: 'Компания не найдена' });
-    await deleteCompany(ticker);
+    const shared = await closeCompany(ticker, io);
     const allCoinsNew   = await getAllCoins();
     const updatedPrices = await getAllPrices();
     const ev = { ts: Date.now(), text: `Админ ликвидировал компанию: ${ticker}${shared > 0 ? `, касса $${shared.toFixed(2)} разделена между держателями` : ''}` };

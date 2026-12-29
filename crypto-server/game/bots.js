@@ -1,7 +1,7 @@
 /* ===== СЕРВЕРНЫЕ БОТЫ (порт из singleplayer/js/bots.js) ===== */
 
 const { db, EXCHANGE_USERNAME } = require('../db');
-const { quoteTrade, amountForBudget } = require('./pricing');
+const { quoteTrade, amountForBudget, impactFactor } = require('./pricing');
 const { shareTradeFee } = require('./companies');
 
 // Была рассинхронизирована с TRADE_FEE в game.js/orders.js (0.004) — боты
@@ -14,15 +14,38 @@ const BOT_EMOJI = { bull: '\uD83D\uDC02', fox: '\uD83E\uDD8A', croc: '\uD83D\uDC
 const HIST_LEN = 30;
 const priceHistory = {};
 
-// Кэш базовых цен монет (загружается один раз при первом тике)
-const basePriceCache = {};
-
 async function getBasePrice(coin) {
-  if (basePriceCache[coin] !== undefined) return basePriceCache[coin];
   const doc = await db.prices.findOne({ coin });
-  const base = (doc && doc.basePrice) ? doc.basePrice : (doc ? doc.price : null);
-  if (base) basePriceCache[coin] = base;
-  return base || null;
+  return (doc && (doc.basePrice || doc.price)) || null;
+}
+
+// ── Ресурсы: боты не скупают рынок ───────────────────────────────────────────
+// Ресурс нужен компаниям как сырьё, а боты без ограничения выкупают с биржи
+// всё. Поэтому на бирже должна оставаться доля RESOURCE_FLOOR от всего, что
+// вышло из хранилища: покупку, которая уводит запас ниже, бот не делает, а
+// уже купленное лишнее боты понемногу продают обратно.
+const RESOURCE_FLOOR = 0.5;
+// На столько продажа лишнего сдвигает цену за тик. Цена при этом тянется к
+// базовой (market.js), поэтому опускается максимум примерно на 10% ниже неё.
+const RESOURCE_RETURN_IMPACT = 0.0002;
+
+// Сколько ресурса должно оставаться на бирже; для обычных монет 0
+function resourceFloor(doc) {
+  return doc.production ? Math.max(0, (doc.supply || 0) - (doc.vaultRemaining || 0)) * RESOURCE_FLOOR : 0;
+}
+
+// Какую долю своего запаса каждый бот продаёт за этот тик: { OIL: 0.0003 }
+async function resourceReturns(bots) {
+  const exch = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
+  const shares = {};
+  for (const doc of await db.prices.find({ production: { $exists: true } })) {
+    const missing = resourceFloor(doc) - (exch?.[doc.coin] || 0);
+    const held    = bots.reduce((sum, b) => sum + (b.held?.[doc.coin] || 0), 0);
+    const k       = impactFactor(doc);
+    if (missing > 0 && held > 0 && k > 0)
+      shares[doc.coin] = Math.min(missing, held, RESOURCE_RETURN_IMPACT / k) / held;
+  }
+  return shares;
 }
 
 // Обновляет баланс EXCHANGE симметрично сделке бота:
@@ -88,7 +111,7 @@ async function botBuy(bot, coin, spend, prices) {
   const amt = amountForBudget(doc, spend);
 
   const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-  if (!exchWallet || (exchWallet[coin] || 0) < amt) return false;
+  if (!exchWallet || (exchWallet[coin] || 0) - resourceFloor(doc) < amt) return false;
 
   const prevTotal = (bot.held[coin] || 0) * (bot.avgP[coin] || 0);
   bot.usd -= cost;
@@ -491,12 +514,14 @@ async function botTick(io, currentPrices) {
   const prices   = { ...currentPrices };
   const bots     = await listBotsRaw();
   const coinsFor = await buildBotCoinFilter(allCoins);
+  const returns  = await resourceReturns(bots);
 
   for (const bot of bots) {
     const b     = sanitizeBot(bot);
     const coins = coinsFor(b.name);
     if (!coins.length) continue; // боту физически нечем торговать
     try {
+      for (const [coin, share] of Object.entries(returns)) await botSell(b, coin, (b.held[coin] || 0) * share, prices);
       if      (b.type === 'bull') await bullTick(b, coins, prices);
       else if (b.type === 'fox')  await foxTick (b, coins, prices);
       else if (b.type === 'croc') await crocTick(b, coins, prices);

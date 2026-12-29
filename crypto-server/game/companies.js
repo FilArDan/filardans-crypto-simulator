@@ -11,7 +11,7 @@
  * только из неё, поэтому денег в игре от них не прибавляется. Исключение —
  * ручная правка кассы ГМом. Награды и залоги по контрактам — game/contracts.js.
  */
-const { db, getAllCoins, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
+const { db, getAllCoins, clearHoldings, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
 
 const DIVIDEND_RATE       = 0.01;       // доля кассы, которая уходит на дивиденды за раз
 const DIVIDEND_PERIOD_MS  = 3_600_000;  // раз в час
@@ -52,7 +52,7 @@ async function createCompany({ ticker, name, ownerNation, totalShares, startPric
     throw new Error(`У владельца не хватает денег: доля и капитал стоят $${payment.toFixed(2)}, есть $${ownerUsd.toFixed(2)}`);
 
   await db.prices.insert({ coin: cleanTicker, price, basePrice: price, vol: volume, drift: drft, supply: shares, icon: sanitizeIconUrl(icon) });
-  await db.wallets.update({}, { $set: { [cleanTicker]: 0 } }, { multi: true });
+  await clearHoldings(cleanTicker);
 
   // Стартовый флоат: доля государства сразу зачисляется владельцу, остаток — в резерв биржи (публичный float)
   if (stateShares > 0) {
@@ -276,8 +276,7 @@ async function closeCompany(ticker, io) {
   if (cash - paid > 0)
     await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: cash - paid } });
 
-  await db.wallets.update({}, { $set: { [ticker]: 0 } }, { multi: true });
-  await db.bots.update({}, { $unset: { [`held.${ticker}`]: '', [`avgP.${ticker}`]: '' } }, { multi: true });
+  await clearHoldings(ticker);
   await db.prices.remove({ coin: ticker }, {});
   await db.companies.remove({ ticker }, {});
   return paid;

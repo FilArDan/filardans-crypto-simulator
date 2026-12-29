@@ -566,7 +566,7 @@
       <div style="overflow-x:auto">
         <table>
           <thead>
-            <tr><th>Ресурс</th><th>Цена</th><th>В хранилище</th><th>Выпуск в час</th><th>Расходы на 1 шт.</th><th>Сырьё на 1 шт.</th><th>Постройка</th><th>Прибыль в час</th><th></th></tr>
+            <tr><th>Ресурс</th><th>Цена</th><th>В хранилище</th><th>Выпуск в час</th><th>Расходы на единицу</th><th>Сырьё на единицу</th><th>Постройка</th><th>Прибыль в час</th><th></th></tr>
           </thead>
           <tbody id="resourcesBody"></tbody>
         </table>
@@ -583,11 +583,13 @@
             <label class="fld" data-new>Волатильность (%) <input name="vol" type="number" min="0.5" max="30" step="any" value="2"></label>
             <label class="fld" data-new>Ликвидность <input name="liquidity" type="number" min="0.05" max="20" step="any" value="0.25"></label>
             <label class="fld" data-new>Тираж <input name="supply" type="number" min="1" step="any" value="50000"></label>
+            <label class="fld">Единица измерения <input name="unit" type="text" maxlength="12" placeholder="барр., кг, т" list="unitOptions"></label>
+            <datalist id="unitOptions"><option value="барр."><option value="т"><option value="кг"><option value="г"><option value="унц."><option value="л"><option value="м³"><option value="шт."></datalist>
             <label class="fld">Выпуск в час на уровень <input name="perHour" type="number" min="0.0001" step="any" required></label>
-            <label class="fld">Расходы на 1 шт. ($) <input name="unitCost" type="number" min="0" step="any" required></label>
+            <label class="fld">Расходы на единицу ($) <input name="unitCost" type="number" min="0" step="any" required></label>
             <label class="fld">Постройка ($) <input name="buildCost" type="number" min="0" step="any" required></label>
             <label class="fld">Сырьё <select name="input"></select></label>
-            <label class="fld">Сырья на 1 шт. <input name="inputAmount" type="number" min="0" step="any" placeholder="1"></label>
+            <label class="fld">Сырья на единицу <input name="inputAmount" type="number" min="0" step="any" placeholder="1"></label>
           </div>
           <div id="resourceHint" class="lbl-inline" style="margin:8px 0"></div>
           <button class="btn btn-secondary" type="submit">🏭 Сохранить ресурс</button>

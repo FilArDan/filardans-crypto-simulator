@@ -1,7 +1,8 @@
 /* ===== РЕСУРСЫ И ПРОИЗВОДСТВО =====
  *
  * Ресурс — обычная монета, у документа которой в db.prices есть рецепт:
- *   production: { buildCost, perHour, unitCost, inputs: { OIL: 1 } }
+ *   production: { buildCost, perHour, unitCost, inputs: { OIL: 1 }, unit: 'барр.' }
+ * unit — в чём ресурс измеряется; на расчёты не влияет, только на показ.
  * Компании ресурс назначает ГМ (company.resource). Владелец строит предприятие
  * уровнями на деньги кассы, и раз в час оно выпускает товар на склад компании.
  *
@@ -9,7 +10,7 @@
  * (vaultRemaining, «недра»), а потраченное сырьё возвращается в своё хранилище.
  * Плата за стройку и расходы уходят бирже, она же потом покупает товар.
  */
-const { db, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
+const { db, clearHoldings, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
 
 const HOUR_MS        = 3_600_000;
 const MAX_LEVEL      = 5;
@@ -37,6 +38,7 @@ async function saveResource(body) {
     perHour:   numberFrom(body.perHour, 0.0001, 1e9, 'выпуск в час'),
     unitCost:  numberFrom(body.unitCost, 0, 1e9, 'расходы на единицу'),
     inputs:    {},
+    unit:      String(body.unit || '').trim().slice(0, 12),
   };
   const input = cleanTicker(body.input);
   if (input) {
@@ -70,7 +72,7 @@ async function saveResource(body) {
     coin: ticker, price, basePrice: price, vol, drift: 0, liquidity, supply,
     vaultRemaining: supply - onExchange, icon: sanitizeIconUrl(body.icon), production,
   });
-  await db.wallets.update({}, { $set: { [ticker]: 0 } }, { multi: true });
+  await clearHoldings(ticker);
   await db.wallets.update({ username: EXCHANGE_USERNAME }, { $set: { [ticker]: onExchange } });
   await db.customCoins.insert({ ticker, name: name || ticker, createdAt: Date.now() });
   await db.priceHistory.insert({ coin: ticker, price, ts: Date.now() });

@@ -327,6 +327,12 @@ async function closeDb() {
 // задаётся ГМом ссылкой на картинку. Разрешаем только http(s)/data:image,
 // чтобы через это поле нельзя было протащить javascript: и подобное — оно
 // уходит в src="..." на экране у всех игроков, не только у ГМа.
+// Никто больше не держит этот тикер: ни игроки, ни биржа, ни боты
+async function clearHoldings(ticker) {
+  await db.wallets.update({}, { $set: { [ticker]: 0 } }, { multi: true });
+  await db.bots.update({}, { $unset: { [`held.${ticker}`]: '', [`avgP.${ticker}`]: '' } }, { multi: true });
+}
+
 function sanitizeIconUrl(url) {
   const trimmed = String(url || '').trim().slice(0, 500);
   if (!trimmed) return null;
@@ -335,7 +341,7 @@ function sanitizeIconUrl(url) {
 }
 
 module.exports = {
-  db, initDb, closeDb, COINS, COIN_META, getAllCoins, sanitizeIconUrl,
+  db, initDb, closeDb, COINS, COIN_META, getAllCoins, clearHoldings, sanitizeIconUrl,
   EXCHANGE_USERNAME, EXCHANGE_CUSTOM_COIN_SUPPLY, DEFAULT_SPREAD, DEFAULT_LIQUIDITY,
   MONGODB_URI, MONGODB_DB_NAME,
 };

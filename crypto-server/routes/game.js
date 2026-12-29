@@ -1,7 +1,7 @@
 const express = require('express');
 const bcrypt  = require('bcryptjs');
 const router  = express.Router();
-const { db, COINS, COIN_META, getAllCoins, EXCHANGE_USERNAME, EXCHANGE_CUSTOM_COIN_SUPPLY, DEFAULT_SPREAD, DEFAULT_LIQUIDITY, sanitizeIconUrl } = require('../db');
+const { db, COINS, COIN_META, getAllCoins, clearHoldings, EXCHANGE_USERNAME, EXCHANGE_CUSTOM_COIN_SUPPLY, DEFAULT_SPREAD, DEFAULT_LIQUIDITY, sanitizeIconUrl } = require('../db');
 const { tick, applyTradePressure } = require('../game/market');
 const { getBotStats, priceHistory, listBotsRaw, createBot, deleteBot, setBotCash, setBotHoldings, updateBotPreset } = require('../game/bots');
 const {
@@ -250,7 +250,7 @@ router.get('/state', auth, async (req, res) => {
       lockedCoins: orders.lockedCoins,
       maxOpenOrders: MAX_OPEN_ORDERS,
       companyTickers,
-      resources: Object.fromEntries((await production.listResources()).map(x => [x.ticker, x.name])),
+      resources: Object.fromEntries((await production.listResources()).map(x => [x.ticker, { name: x.name, unit: x.unit || '' }])),
       marketStats,
     });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -1056,7 +1056,7 @@ router.post('/admin/coin/create', auth, adminOnly, async (req, res) => {
       coin: ticker, price: startPrice, basePrice: startPrice, vol: startVol, drift: startDrift,
       supply: startSupply, icon: startIcon, vaultRemaining,
     });
-    await db.wallets.update({}, { $set: { [ticker]: 0 } }, { multi: true });
+    await clearHoldings(ticker);
     if (!isBase) await db.customCoins.insert({ ticker, name: coinName, createdAt: Date.now() });
     await db.wallets.update({ username: EXCHANGE_USERNAME }, { $set: { [ticker]: exchangeReserve } });
 
@@ -1096,8 +1096,13 @@ async function buybackAndRemoveAsset(ticker, io, fundingAccount = EXCHANGE_USERN
       await db.wallets.update({ username: fundingAccount }, { $inc: { usd: -(holding * curPrice) }, $set: { [ticker]: 0 } });
     }
   }
-  // Обнуляем запас биржи/резерва по этой монете
-  await db.wallets.update({ username: fundingAccount }, { $set: { [ticker]: 0 } });
+  // У ботов — на тех же условиях
+  for (const bot of await db.bots.find({ [`held.${ticker}`]: { $gt: 0 } })) {
+    const payout = bot.held[ticker] * curPrice;
+    await db.bots.update({ _id: bot._id }, { $inc: { usd: payout } });
+    await db.wallets.update({ username: fundingAccount }, { $inc: { usd: -payout } });
+  }
+  await clearHoldings(ticker);
   await db.prices.remove({ coin: ticker }, {});
   await db.customCoins.remove({ ticker }, {});
   // История цен (db.priceHistory) сознательно НЕ трогается — она никогда не

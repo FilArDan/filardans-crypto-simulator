@@ -1,7 +1,14 @@
 /* Английский словарь для i18n.js: русский текст → перевод.
  * {}  — любая подстановка, она сама тоже переводится; {n} — только число/дата.
  * В переводе подстановки идут по порядку; {2}{1} — если порядок другой. */
+// Единицы ресурсов из подсказок формы. Свои единицы ГМа показываются как есть.
+const UNITS_EN = { 'барр.': 'bbl', 'т': 't', 'кг': 'kg', 'г': 'g', 'унц.': 'oz', 'л': 'l', 'м³': 'm³', 'шт.': 'pcs' };
 const LANG_EN = {
+  ...Object.fromEntries(Object.entries(UNITS_EN).flatMap(([ru, en]) => [
+    [ru, en], [`${ru} {}`, `${en} {}`], [`{n} ${ru}`, `{} ${en}`], [`{n} ${ru} {}`, `{} ${en} {}`],
+    [`{n} ${ru} {} ({})`, `{} ${en} {} ({})`],
+  ])),
+
   // ── Вход и шапка ──
   'Mothership Crypto — Биржа будущего': 'Mothership Crypto — Exchange of the Future',
   'Биржа будущего': 'Exchange of the Future',
@@ -241,6 +248,7 @@ const LANG_EN = {
   'Начатый час пропадёт.': 'The hour in progress will be lost.',
   'Купить {} {} примерно за {}?': 'Buy {} {} for about {}?',
   '{n} {} ({})': '{} {} ({})',
+  '{n} {} {} ({})': '{} {} {} ({})',
   'склад полон': 'the stock is full',
   'месторождение исчерпано': 'the deposit is exhausted',
   'нет денег в кассе': 'no money in the treasury',
@@ -274,10 +282,14 @@ const LANG_EN = {
   'Такого ресурса нет': 'No such resource',
   'Ресурсы и производство': 'Resources and production',
   'Ресурс торгуется как монета. Кто его производит, выбираете вы в разделе «Компании». Владелец строит предприятие на деньги кассы: уровень 1 стоит одну цену постройки, уровень 2 — две, и так до 5. Раз в час товар приходит на склад компании, расходы уходят бирже. Товар берётся из хранилища монеты, потраченное сырьё возвращается в своё хранилище.': 'A resource trades like a coin. You choose who produces it in the “Companies” section. The owner builds a plant with treasury money: level 1 costs one building price, level 2 costs two, and so on up to 5. Once an hour the goods arrive in the company’s stock and the costs go to the exchange. Goods come out of the coin’s vault, and used raw materials return to their own vault.',
-  'Расходы на 1 шт.': 'Cost per unit',
-  'Расходы на 1 шт. ($)': 'Cost per unit ($)',
-  'Сырьё на 1 шт.': 'Raw material per unit',
-  'Сырья на 1 шт.': 'Raw material per unit',
+  'Единица измерения': 'Unit of measurement',
+  'барр., кг, т': 'bbl, kg, t',
+  'за 1 {}': 'per 1 {}',
+  'Объём актива, {}': 'Asset amount, {}',
+  'Расходы на единицу': 'Cost per unit',
+  'Расходы на единицу ($)': 'Cost per unit ($)',
+  'Сырьё на единицу': 'Raw material per unit',
+  'Сырья на единицу': 'Raw material per unit',
   'Сырьё': 'Raw material',
   'Постройка': 'Building',
   'Постройка ($)': 'Building ($)',

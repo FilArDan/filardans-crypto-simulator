@@ -1364,10 +1364,10 @@ socket.on('contractsUpdate', async () => { loadContracts(); await loadResources(
 
 // ── РЕСУРСЫ (правила — в game/production.js) ──────────────────────────────────
 const RESOURCE_PRESETS = {
-  'Нефть':          { ticker: 'OIL',  price: 80,   vol: 2,   liquidity: 0.25, supply: 50000,  perHour: 20,  unitCost: 50,   buildCost: 15000, input: '', inputAmount: '' },
-  'Полупроводники': { ticker: 'CHIP', price: 400,  vol: 3,   liquidity: 0.25, supply: 20000,  perHour: 10,  unitCost: 220,  buildCost: 40000, input: 'OIL', inputAmount: 1 },
-  'Золото':         { ticker: 'GOLD', price: 2000, vol: 0.7, liquidity: 0.25, supply: 5000,   perHour: 1,   unitCost: 1400, buildCost: 20000, input: '', inputAmount: '' },
-  'Древесина':      { ticker: 'WOOD', price: 15,   vol: 1.5, liquidity: 0.25, supply: 200000, perHour: 80,  unitCost: 10,   buildCost: 8000,  input: '', inputAmount: '' },
+  'Нефть':          { ticker: 'OIL',  unit: 'барр.', price: 80,   vol: 2,   liquidity: 0.25, supply: 50000,  perHour: 20,  unitCost: 50,   buildCost: 15000, input: '', inputAmount: '' },
+  'Полупроводники': { ticker: 'CHIP', unit: 'шт.', price: 400,  vol: 3,   liquidity: 0.25, supply: 20000,  perHour: 10,  unitCost: 220,  buildCost: 40000, input: 'OIL', inputAmount: 1 },
+  'Золото':         { ticker: 'GOLD', unit: 'унц.', price: 2000, vol: 0.7, liquidity: 0.25, supply: 5000,   perHour: 1,   unitCost: 1400, buildCost: 20000, input: '', inputAmount: '' },
+  'Древесина':      { ticker: 'WOOD', unit: 'м³', price: 15,   vol: 1.5, liquidity: 0.25, supply: 200000, perHour: 80,  unitCost: 10,   buildCost: 8000,  input: '', inputAmount: '' },
 };
 
 async function loadResources() {
@@ -1377,10 +1377,10 @@ async function loadResources() {
   document.getElementById('resourcesBody').innerHTML = list.map(r => `<tr>
     <td><strong>${r.ticker}</strong><div class="lbl-inline">${escapeAttr(r.name)}</div></td>
     <td>$${fmt(prices[r.ticker], priceDec(r.ticker))}</td>
-    <td>${fmt(r.vault, 0)}</td>
-    <td>${fmt(r.perHour)}</td>
+    <td>${fmt(r.vault, 0)} ${escapeAttr(r.unit || '')}</td>
+    <td>${fmt(r.perHour)} ${escapeAttr(r.unit || '')}</td>
     <td>$${fmt(r.unitCost)}</td>
-    <td>${Object.entries(r.inputs).map(([coin, need]) => `${fmt(need)} ${coin}`).join(', ') || '—'}</td>
+    <td>${Object.entries(r.inputs).map(([coin, need]) => [fmt(need), escapeAttr(list.find(x => x.ticker === coin)?.unit || ''), coin].filter(Boolean).join(' ')).join(', ') || '—'}</td>
     <td>$${fmt(r.buildCost)}</td>
     <td>$${fmt(resourceProfit(r))}</td>
     <td><button class="btn btn-secondary btn-sm" onclick="editResource('${r.ticker}')">Изменить</button></td>
@@ -1402,7 +1402,7 @@ function fillResourceForm(values) {
 function editResource(ticker) {
   const r = allResources.find(x => x.ticker === ticker);
   const [input = '', inputAmount = ''] = Object.entries(r.inputs)[0] || [];
-  fillResourceForm({ ticker, name: r.name, perHour: r.perHour, unitCost: r.unitCost, buildCost: r.buildCost, input, inputAmount });
+  fillResourceForm({ ticker, name: r.name, unit: r.unit || '', perHour: r.perHour, unitCost: r.unitCost, buildCost: r.buildCost, input, inputAmount });
   document.getElementById('resourceForm').scrollIntoView({ block: 'center' });
 }
 

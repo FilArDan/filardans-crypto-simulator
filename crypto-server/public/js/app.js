@@ -25,7 +25,7 @@ let lastUnions    = [];
 // чтобы верно исключить из «Общего рынка» компании, к которым у игрока нет
 // доступа (иначе они по ошибке попали бы в общий список).
 let allCompanyTickers = [];
-let resourceNames = {}; // тикер ресурса → название
+let resources = {}; // тикер ресурса → { name, unit }
 
 // ── Рынки и навигация по активам ─────────────────────────────────────────────
 // «Рынок» — чисто клиентская группировка тикеров: общий рынок (крипта +
@@ -619,7 +619,7 @@ function computeMarkets() {
   const globalAssets = [];
   const resourceAssets = [];
   currentCoins.forEach(ticker => {
-    if (resourceNames[ticker]) { resourceAssets.push({ ticker, name: resourceNames[ticker], isCompany: false }); return; }
+    if (resources[ticker]) { resourceAssets.push({ ticker, ...resources[ticker], isCompany: false }); return; }
     if (companyTickers.has(ticker)) {
       const comp = companyByTicker[ticker];
       if (!comp) return; // компания недоступна игроку — не показываем нигде
@@ -709,6 +709,7 @@ function renderAssetList() {
     return {
       ticker: a.ticker,
       name: a.name,
+      unit: a.unit,
       price: prices[a.ticker] || 0,
       change1:     stats.change1     != null ? stats.change1     : null,
       change10:    stats.change10    != null ? stats.change10    : null,
@@ -728,8 +729,8 @@ function renderAssetList() {
     const dec = a.price < 1 ? 4 : 2;
     const iconImg = a.icon ? `<img src="${escapeAttr(a.icon)}" class="asset-icon" onerror="this.style.display='none'">` : '';
     return `<tr class="asset-row" data-asset="${a.ticker}">
-      <td data-label="Актив"><div style="display:flex;align-items:center;gap:8px">${iconImg}<div><a class="asset-link" href="${escapeAttr(assetRoute(a.ticker))}"><strong>${a.ticker}</strong></a>${a.name ? `<div class="muted" style="font-size:11px">${a.name}</div>` : ''}</div></div></td>
-      <td data-label="Цена">${fmtRef(a.price, dec)}</td>
+      <td data-label="Актив"><div style="display:flex;align-items:center;gap:8px">${iconImg}<div><a class="asset-link" href="${escapeAttr(assetRoute(a.ticker))}"><strong>${a.ticker}</strong></a>${a.name ? `<div class="muted" style="font-size:11px">${escapeAttr(a.name)}</div>` : ''}</div></div></td>
+      <td data-label="Цена"><div>${fmtRef(a.price, dec)}${a.unit ? `<div class="muted" style="font-size:11px">за 1 ${escapeAttr(a.unit)}</div>` : ''}</div></td>
       <td data-label="Δ 1 тик">${pctHtml(a.change1)}</td>
       <td data-label="Δ 10 тиков">${pctHtml(a.change10)}</td>
       <td data-label="Market Cap">${a.marketCap != null ? `<span title="${escapeAttr(fmtRef(a.marketCap, 0))}">${fmtCompactRef(a.marketCap)}</span>` : '<span class="muted">—</span>'}</td>
@@ -1131,7 +1132,7 @@ function renderSimpleAssetList() {
     const dec   = price < 1 ? 4 : 2;
     const held  = lastWallet ? (lastWallet[a.ticker] || 0) : 0;
     return `<tr>
-      <td><strong>${a.ticker}</strong>${a.name ? `<div class="muted" style="font-size:11px">${a.name}</div>` : ''}</td>
+      <td><strong>${a.ticker}</strong>${a.name ? `<div class="muted" style="font-size:11px">${escapeAttr(a.name)}</div>` : ''}</td>
       <td>${fmtRef(price, dec)}</td>
       <td>${held > 0 ? fmt(held, 4) : '<span class="muted">—</span>'}</td>
       <td colspan="3">
@@ -1193,7 +1194,7 @@ function renderAssetHeader() {
   const ticker = currentAsset;
   if (!ticker) return;
   updateTitle();
-  const name = (marketStats[ticker] || {}).name || null;
+  const { name, unit } = resources[ticker] || marketStats[ticker] || {};
   const price = prices[ticker] || 0;
   const dec = price < 1 ? 4 : 2;
   const change = pctChange(ticker);
@@ -1206,6 +1207,8 @@ function renderAssetHeader() {
 
   if (titleEl) titleEl.textContent = ticker;
   if (subEl)   subEl.textContent   = name || '';
+  document.getElementById('assetUnit').textContent   = unit ? `за 1 ${unit}` : '';
+  document.getElementById('tradeAmount').placeholder = unit ? `Объём актива, ${unit}` : 'Объём актива';
   if (iconEl) {
     const icon = (marketStats[ticker] || {}).icon;
     if (icon) { iconEl.src = icon; iconEl.classList.remove('hidden'); iconEl.onerror = () => iconEl.classList.add('hidden'); }
@@ -1282,15 +1285,15 @@ function renderPlant(c, card) {
   const inputs = Object.entries(p.inputs).map(([coin, need]) => [coin, need * output]);
   const profit = tradeUsdForQty(p.resource, 'sell', output) - p.unitCost * output
     - inputs.reduce((sum, [coin, amount]) => sum + tradeUsdForQty(coin, 'buy', amount), 0);
-  set('pTitle',  `🏭 Производство: ${resourceNames[p.resource] || p.resource}`);
+  set('pTitle',  `🏭 Производство: ${resources[p.resource]?.name || p.resource}`);
   set('pState',  !p.level ? 'Не построено' : p.producing ? 'Работает' : 'Остановлено');
   set('pLevel',  p.level ? `${p.level} из ${p.maxLevel}` : '');
-  set('pOutput', `${fmtAmount(output)} ${p.resource}`);
+  set('pOutput', fmtGoods(output, p.resource));
   set('pCost',   fmtRef(p.unitCost * output));
-  set('pInputs', inputs.map(([coin, amount]) => `${fmtAmount(amount)} ${coin}`).join(', '));
+  set('pInputs', inputs.map(([coin, amount]) => fmtGoods(amount, coin)).join(', '));
   set('pProfit', fmtRef(profit));
   set('pNext',   p.level && p.producing ? new Date(p.nextAt).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '');
-  set('pLast',   p.lastRun ? `${fmtAmount(p.lastRun.made)} ${p.resource}${p.lastRun.reason ? ` (${p.lastRun.reason})` : ''}` : '');
+  set('pLast',   p.lastRun ? `${fmtGoods(p.lastRun.made, p.resource)}${p.lastRun.reason ? ` (${p.lastRun.reason})` : ''}` : '');
 
   part('pOwner').classList.toggle('hidden', c.ownerNation !== myUsername);
   part('pBuy').classList.toggle('hidden', !inputs.length);
@@ -1318,7 +1321,7 @@ function renderPlant(c, card) {
     const coin   = part('pBuy').querySelector('select').value;
     const amount = parseFloat(part('pBuy').querySelector('input').value);
     if (!(amount > 0)) { part('pError').textContent = 'Укажи количество'; return; }
-    if (await run(`Купить ${fmtAmount(amount)} ${coin} примерно за ${fmtRef(tradeUsdForQty(coin, 'buy', amount))}?\nДеньги уйдут из кассы ${c.ticker}.`, '/api/company/buy', { coin, amount }))
+    if (await run(`Купить ${fmtGoods(amount, coin)} примерно за ${fmtRef(tradeUsdForQty(coin, 'buy', amount))}?\nДеньги уйдут из кассы ${c.ticker}.`, '/api/company/buy', { coin, amount }))
       part('pBuy').querySelector('input').value = '';
   };
 }
@@ -1332,7 +1335,7 @@ function renderStock(company, box) {
     row.className   = 'loan-row';
     label.className = 'lbl-inline';
     label.textContent = `На складе ${coin}`;
-    value.textContent = fmtAmount(amount);
+    value.textContent = `${fmtAmount(amount)} ${resources[coin]?.unit || ''}`.trim();
     if (company.ownerNation === myUsername) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1340,7 +1343,7 @@ function renderStock(company, box) {
       btn.style.marginLeft = '8px';
       btn.textContent = 'Продать';
       btn.addEventListener('click', async () => {
-        if (!confirm(`Продать со склада ${fmtAmount(amount)} ${coin} примерно за ${fmtRef(tradeUsdForQty(coin, 'sell', amount))}?\nДеньги придут в кассу ${company.ticker}.`)) return;
+        if (!confirm(`Продать со склада ${fmtGoods(amount, coin)} примерно за ${fmtRef(tradeUsdForQty(coin, 'sell', amount))}?\nДеньги придут в кассу ${company.ticker}.`)) return;
         const res = await api('POST', '/api/company/sell', { ticker: company.ticker, coin, amount });
         if (res.error) alert(res.error);
       });
@@ -1351,6 +1354,8 @@ function renderStock(company, box) {
   }));
 }
 function fmtAmount(n) { return Number(n || 0).toLocaleString(LOCALE, { maximumFractionDigits: 4 }); }
+// «20 барр. OIL», а у монет без единицы — «20 BTC»
+function fmtGoods(n, coin) { return [fmtAmount(n), resources[coin]?.unit, coin].filter(Boolean).join(' '); }
 
 async function refreshCompanies() {
   const [companies, contracts] = await Promise.all([api('GET', '/api/companies'), api('GET', '/api/contracts')]);
@@ -1460,7 +1465,7 @@ function renderContractCard(entry, own) {
   set('reward',      fmtRef(c.reward));
   set('deposit',     c.deposit > 0 ? fmtRef(c.deposit) : 'не нужен');
   set('time',        c.status === 'open' ? fmtDuration(c.durationMs) : c.status === 'active' ? `осталось ${fmtDuration(c.deadline - Date.now())}` : '');
-  set('progress',    c.type === 'supply' && c.executor ? `${fmtAmount(c.delivered)} из ${fmtAmount(c.amount)} ${c.coin}` : '');
+  set('progress',    c.type === 'supply' && c.executor ? `${fmtAmount(c.delivered)} из ${fmtGoods(c.amount, c.coin)}` : '');
   set('cost',        live && left > 0 ? fmtRef(supplyCost(c, left).cost) : '');
 
   const action = contractAction(c);
@@ -1487,7 +1492,7 @@ function renderSupplyHint(entry) {
   if (!(amount > 0)) return;
   const { toBuy, fromStock, cost } = supplyCost(contract, amount);
   hint.textContent = [
-    fromStock > 0 && `Со склада ${fmtAmount(fromStock)} ${contract.coin}`,
+    fromStock > 0 && `Со склада ${fmtGoods(fromStock, contract.coin)}`,
     toBuy > 0 && `Из кассы уйдёт около ${fmtRef(cost)}${impactNote(contract.coin, 'buy', toBuy)}`,
   ].filter(Boolean).join('. ');
 }
@@ -1506,7 +1511,7 @@ async function runContractAction(entry) {
   } else if (action === 'supply') {
     body.amount = supplyAmount(entry);
     if (!(body.amount > 0)) { err.textContent = 'Укажи количество'; return; }
-    question = `Сдать ${fmtAmount(body.amount)} ${c.coin}? Из кассы уйдёт около ${fmtRef(supplyCost(c, body.amount).cost)}.`;
+    question = `Сдать ${fmtGoods(body.amount, c.coin)}? Из кассы уйдёт около ${fmtRef(supplyCost(c, body.amount).cost)}.`;
   } else if (action === 'submit') question = `Сдать работу «${c.title}» на проверку ГМу?`;
   else if (action === 'cancel')   question = `Снять контракт «${c.title}»? Награда вернётся в кассу.`;
   else return;
@@ -1577,7 +1582,7 @@ function renderExchangeReserve() {
   const stats = marketStats[currentAsset];
   if (!stats || stats.exchangeReserve == null) { el.textContent = ''; return; }
   const dec = (prices[currentAsset] || 0) < 1 ? 4 : 2;
-  el.textContent = `Доступно на бирже сейчас: ${fmt(stats.exchangeReserve, dec)} ${currentAsset}`;
+  el.textContent = `Доступно на бирже сейчас: ${fmt(stats.exchangeReserve, dec)} ${[resources[currentAsset]?.unit, currentAsset].filter(Boolean).join(' ')}`;
 }
 
 async function loadTopHolders(ticker) {
@@ -2070,7 +2075,7 @@ async function loadState() {
   ]);
   if (data.error) return;
 
-  if (Array.isArray(companies)) { lastCompanies = companies; renderCompanies(); }
+  if (Array.isArray(companies)) lastCompanies = companies;
   if (Array.isArray(unions)) lastUnions = unions;
   if (currency && !currency.error) {
     myCurrency = currency;
@@ -2087,7 +2092,7 @@ async function loadState() {
   if (data.priceImpacts) priceImpacts = data.priceImpacts;
   if (data.marketStats) marketStats = data.marketStats;
   if (Array.isArray(data.companyTickers)) allCompanyTickers = data.companyTickers;
-  if (data.resources) resourceNames = data.resources;
+  if (data.resources) resources = data.resources;
 
   lastPlayers     = data.players;
   lastWallet      = data.wallet;
@@ -2100,6 +2105,8 @@ async function loadState() {
   seedNotifications(data.events || []);
   renderLeaderboard(data.players, data.prices);
   renderTransferSelect(data.players);
+  renderCompanies(); // в карточках нужны цены и названия ресурсов
+  renderContracts();
   renderMarketNav();
   renderAssetList();
   if (currentAsset) { renderAssetHeader(); renderExchangeReserve(); }

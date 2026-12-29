@@ -449,7 +449,7 @@ function createChartInstance() {
 
   const dark = document.documentElement.getAttribute('data-theme') === 'dark';
   const gc   = dark ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.07)';
-  const tc   = dark ? '#797876' : '#9a9790';
+  const tc   = getComputedStyle(document.documentElement).getPropertyValue('--mu').trim();
 
   if (chart) { chart.remove(); chart = null; }
   seriesMap = {};
@@ -673,8 +673,8 @@ function setupTooltip(container, dark, gc) {
     tooltipEl.className = 'chart-compare-box';
     container.appendChild(tooltipEl);
   }
-  tooltipEl.style.background = dark ? '#23211f' : '#fff';
-  tooltipEl.style.color      = dark ? '#cdccca' : '#28251d';
+  tooltipEl.style.background = 'var(--sf3)';
+  tooltipEl.style.color      = 'var(--txt)';
   tooltipEl.style.border     = `1px solid ${gc}`;
   tooltipEl.style.boxShadow  = '0 4px 12px rgba(0,0,0,.15)';
 

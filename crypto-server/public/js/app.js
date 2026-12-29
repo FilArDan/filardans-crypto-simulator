@@ -4,7 +4,7 @@ let myProfile = { displayName: '', avatarUrl: null, uiMode: 'full' };
 let prices = {};
 let basePrices = {};
 let currentCoins = [];
-let marketStats = {}; // ticker -> { supply, marketCap, change1, change10, volume10, icon } — из /api/state и сокета marketStats
+let marketStats = {}; // ticker -> { marketCap, change1h, change24h, volume24, holders, icon, … } (game/marketStats.js) — из /api/state и сокета marketStats
 let ammEnabled = false; // AMM (альтернативный рынок) — ГМ может отключить целиком, тогда вкладка скрыта
 let ammPools   = [];
 
@@ -13,8 +13,8 @@ function escapeAttr(s) {
 }
 
 // ── Сортировка списка активов ─────────────────────────────────────────────────
-let assetSortKey = 'name';
-let assetSortDir = 1; // 1 = по возрастанию, -1 = по убыванию
+let assetSortKey = 'marketCap';
+let assetSortDir = -1; // 1 = по возрастанию, -1 = по убыванию
 
 let lastPlayers   = null;
 let lastWallet    = null;
@@ -36,6 +36,18 @@ let resources = {}; // тикер ресурса → { name, unit }
 // раскладываем то, что он и так видит, по вкладкам.
 let currentMarket = 'TOKENS';
 let currentAsset  = null;
+
+// Избранное хранится в этом браузере, у каждого игрока своё
+let favorites = new Set();
+function loadFavorites() {
+  try { favorites = new Set(JSON.parse(localStorage.getItem(`favorites:${myUsername}`)) || []); } catch (_) { favorites = new Set(); }
+}
+function toggleFavorite(ticker) {
+  if (!favorites.delete(ticker)) favorites.add(ticker);
+  try { localStorage.setItem(`favorites:${myUsername}`, JSON.stringify([...favorites])); } catch (_) {}
+  renderMarketNav();
+  renderAssetList();
+}
 
 // Местная валюта государства — чисто отображаемый «скин»: внутри всё считается
 // в общем расчётном юните, здесь только конвертация для показа игроку.
@@ -119,6 +131,8 @@ function showApp(username, profile) {
     avatarUrl:   (profile && profile.avatarUrl) || null,
     uiMode:      (profile && profile.uiMode === 'simple') ? 'simple' : 'full',
   };
+  loadFavorites();
+  loadSparklines();
   renderProfileChip();
   document.getElementById('loginScreen').classList.add('hidden');
   document.getElementById('appScreen').classList.remove('hidden');
@@ -320,6 +334,12 @@ function hideViews() {
 function showView(id) {
   hideViews();
   document.getElementById(id)?.classList.remove('hidden');
+  placeStats(id === 'homeView');
+}
+
+// Баланс один на всю игру: на главной он в карточке, в других разделах — строкой
+function placeStats(home) {
+  document.getElementById(home ? 'statsHome' : 'statsStrip').append(document.getElementById('stats'));
 }
 
 function setActiveTab(tab) {
@@ -475,7 +495,7 @@ function toggleNotifPanel(forceOpen) {
   if (!panel) return;
   const willOpen = forceOpen !== undefined ? forceOpen : panel.classList.contains('hidden');
   panel.classList.toggle('hidden', !willOpen);
-  if (willOpen) renderNotifList();
+  if (willOpen) { renderNotifList(); toggleUserMenu(false); }
 }
 
 document.getElementById('notifBtn')?.addEventListener('click', e => {
@@ -490,7 +510,19 @@ document.getElementById('notifClearBtn')?.addEventListener('click', e => {
   renderNotifList();
 });
 document.getElementById('notifPanel')?.addEventListener('click', e => e.stopPropagation());
-document.addEventListener('click', () => toggleNotifPanel(false));
+document.addEventListener('click', () => { toggleNotifPanel(false); toggleUserMenu(false); });
+
+// ── МЕНЮ ИГРОКА ──────────────────────────────────────────────────────────────
+function toggleUserMenu(open) {
+  const menu = document.getElementById('userMenu');
+  const show = open !== undefined ? open : menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !show);
+  document.getElementById('userMenuBtn').setAttribute('aria-expanded', String(show));
+  if (show) toggleNotifPanel(false);
+}
+document.getElementById('userMenuBtn').addEventListener('click', e => { e.stopPropagation(); toggleUserMenu(); });
+document.getElementById('userMenu').addEventListener('click', e => { if (!e.target.closest('#profileBtn')) e.stopPropagation(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { toggleUserMenu(false); toggleNotifPanel(false); } });
 
 // ── РЕНДЕР ────────────────────────────────────────────────────────────────────
 function renderTicker(p, prev) {
@@ -624,9 +656,9 @@ function computeMarkets() {
     if (comp) stocks.push({ ticker, name: comp.name, isCompany: true }); // без доступа — не показываем нигде
   });
 
-  const markets = [{ id: 'TOKENS', name: '🪙 Рынок токенов', assets: tokens }];
-  if (stocks.length) markets.push({ id: 'STOCKS', name: '🏢 Акции', assets: stocks });
-  if (goods.length) markets.push({ id: 'RESOURCES', name: '🏭 Ресурсы', assets: goods });
+  const markets = [{ id: 'TOKENS', name: 'Токены', assets: tokens }];
+  if (stocks.length) markets.push({ id: 'STOCKS', name: 'Акции', assets: stocks });
+  if (goods.length) markets.push({ id: 'RESOURCES', name: 'Ресурсы', assets: goods });
 
   // У союза своего тикера/токена нет — это просто группа доступа, вкладка
   // показывает компании, вынесенные на его биржу.
@@ -635,8 +667,11 @@ function computeMarkets() {
     lastCompanies.forEach(c => {
       if ((c.unionCodes || []).includes(u.code)) assets.push({ ticker: c.ticker, name: c.name, isCompany: true });
     });
-    markets.push({ id: u.code, name: `🤝 ${u.name}`, assets });
+    markets.push({ id: u.code, name: u.name, assets });
   });
+
+  const all = new Map(markets.flatMap(m => m.assets).map(a => [a.ticker, a]));
+  markets.unshift({ id: 'FAVORITES', name: '★ Избранное', assets: [...all.values()].filter(a => favorites.has(a.ticker)) });
 
   return markets;
 }
@@ -654,7 +689,7 @@ function renderMarketNav() {
   const markets = computeMarkets();
   if (!markets.some(m => m.id === currentMarket)) currentMarket = 'TOKENS';
   nav.innerHTML = markets.map(m =>
-    `<button type="button" class="market-tab${m.id === currentMarket ? ' on' : ''}" data-market="${m.id}">${m.name}</button>`
+    `<button type="button" class="market-tab${m.id === currentMarket ? ' on' : ''}" data-market="${m.id}">${escapeAttr(m.name)}</button>`
   ).join('');
 }
 
@@ -683,10 +718,48 @@ function compareAssetRows(a, b) {
   return assetSortDir * (av - bv);
 }
 
+// Доступные игроку активы, каждый один раз
+function visibleAssets() {
+  return [...new Map(computeMarkets().flatMap(m => m.assets).map(a => [a.ticker, a])).values()];
+}
+
+const priceDecimals = price => (price < 1 ? 4 : 2);
+
+function pctHtml(v) {
+  if (v == null) return '<span class="muted">—</span>';
+  const dir = Math.abs(v) < 0.005 ? '' : v > 0 ? 'up' : 'dn';
+  return `<span class="${dir}">${dir === 'up' ? '▲' : dir === 'dn' ? '▼' : ''} ${fmt(Math.abs(v), 2)}%</span>`;
+}
+
+function iconHtml(ticker) {
+  const icon = marketStats[ticker]?.icon;
+  const letter = `<span class="coin-letter">${escapeAttr(ticker.slice(0, 1))}</span>`;
+  return `<span class="coin-badge">${letter}${icon ? `<img src="${escapeAttr(icon)}" alt="" onerror="this.remove()">` : ''}</span>`;
+}
+
+// ── Мини-графики за сутки ────────────────────────────────────────────────────
+let sparklines = {}; // тикер → цены от старых к новым
+async function loadSparklines() {
+  try {
+    const res = await api('GET', '/api/sparklines');
+    if (!res.error) { sparklines = res; renderAssetList(); }
+  } catch (_) { /* нарисуем при следующей загрузке */ }
+}
+
+function sparkHtml(ticker, price, change) {
+  const points = [...(sparklines[ticker] || []), price];
+  if (points.length < 3) return '<span class="muted">—</span>';
+  const min = Math.min(...points), span = Math.max(...points) - min || 1;
+  const path = points.map((p, i) => `${(i / (points.length - 1) * 100).toFixed(1)},${(27 - (p - min) / span * 24).toFixed(1)}`).join(' ');
+  // Цвет — как у колонки «24 ч»; у молодых монет её нет, сравниваем с началом графика
+  const up = (change ?? points[points.length - 1] - points[0]) >= 0;
+  return `<svg class="spark ${up ? 'up' : 'dn'}" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="${path}"/></svg>`;
+}
+
 function renderAssetList() {
-  const body  = document.getElementById('assetListBody');
-  const title = document.getElementById('assetListTitle');
+  const body = document.getElementById('assetListBody');
   if (!body) return;
+  renderOverview();
 
   document.querySelectorAll('.sort-arrow').forEach(el => {
     el.textContent = el.dataset.key === assetSortKey ? (assetSortDir === 1 ? '▲' : '▼') : '';
@@ -694,48 +767,172 @@ function renderAssetList() {
 
   const markets = computeMarkets();
   const market = markets.find(m => m.id === currentMarket) || markets[0];
-  if (title) title.textContent = market ? market.name : '';
-  if (!market || !market.assets.length) {
-    body.innerHTML = '<tr><td colspan="8" style="color:var(--mu);text-align:center;padding:16px">На этом рынке пока нет активов</td></tr>';
+  if (!market.assets.length) {
+    body.innerHTML = `<tr><td colspan="10" class="table-empty">${market.id === 'FAVORITES'
+      ? 'Отметьте актив звёздочкой, и он появится здесь' : 'На этом рынке пока нет активов'}</td></tr>`;
     return;
   }
 
   const rows = market.assets.map(a => {
     const stats = marketStats[a.ticker] || {};
     return {
-      ticker: a.ticker,
-      name: a.name,
-      unit: a.unit,
+      ...a,
+      name: a.name || stats.name,
       price: prices[a.ticker] || 0,
-      change1:     stats.change1     != null ? stats.change1     : null,
-      change10:    stats.change10    != null ? stats.change10    : null,
-      marketCap:   stats.marketCap   != null ? stats.marketCap   : null,
-      volume:      stats.volume10    != null ? stats.volume10    : null,
-      circulating: stats.circulating != null ? stats.circulating : null,
-      supply:      stats.supply      != null ? stats.supply      : null,
-      icon:        stats.icon        || null,
+      change1h:  stats.change1h  ?? null,
+      change24h: stats.change24h ?? null,
+      marketCap: stats.marketCap ?? null,
+      volume:    stats.volume24  ?? null,
+      holders:   stats.holders   ?? null,
     };
   }).sort(compareAssetRows);
 
-  const pctHtml = (v) => v == null
-    ? '<span class="muted">—</span>'
-    : `<span class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '▲' : v < 0 ? '▼' : ''} ${fmt(Math.abs(v), 2)}%</span>`;
-
   body.innerHTML = rows.map(a => {
-    const dec = a.price < 1 ? 4 : 2;
-    const iconImg = a.icon ? `<img src="${escapeAttr(a.icon)}" class="asset-icon" onerror="this.style.display='none'">` : '';
+    const fav = favorites.has(a.ticker);
     return `<tr class="asset-row" data-asset="${a.ticker}">
-      <td data-label="Актив"><div style="display:flex;align-items:center;gap:8px">${iconImg}<div><a class="asset-link" href="${escapeAttr(assetRoute(a.ticker))}"><strong>${a.ticker}</strong></a>${a.name ? `<div class="muted" style="font-size:11px">${escapeAttr(a.name)}</div>` : ''}</div></div></td>
-      <td data-label="Цена"><div>${fmtRef(a.price, dec)}${a.unit ? `<div class="muted" style="font-size:11px">за 1 ${escapeAttr(a.unit)}</div>` : ''}</div></td>
-      <td data-label="Δ 1 тик">${pctHtml(a.change1)}</td>
-      <td data-label="Δ 10 тиков">${pctHtml(a.change10)}</td>
-      <td data-label="Market Cap">${a.marketCap != null ? `<span title="${escapeAttr(fmtRef(a.marketCap, 0))}">${fmtCompactRef(a.marketCap)}</span>` : '<span class="muted">—</span>'}</td>
-      <td data-label="Volume">${a.volume != null ? fmtRef(a.volume, 0) : '<span class="muted">—</span>'}</td>
-      <td data-label="Circulating Supply">${a.circulating != null ? fmt(a.circulating, 0) : '<span class="muted">—</span>'}</td>
-      <td data-label="Max Supply">${a.supply != null ? fmt(a.supply, 0) : '<span class="muted">—</span>'}</td>
+      <td class="c-star"><button type="button" class="star${fav ? ' on' : ''}" data-star aria-pressed="${fav}" aria-label="${fav ? 'Убрать из избранного' : 'В избранное'}">${fav ? '★' : '☆'}</button></td>
+      <td class="c-name"><div class="coin-cell">${iconHtml(a.ticker)}<div class="coin-text"><a class="asset-link" href="${escapeAttr(assetRoute(a.ticker))}">${a.ticker}</a><span class="coin-name">${escapeAttr(a.name || '')}</span></div></div></td>
+      <td class="c-price"><b>${fmtRef(a.price, priceDecimals(a.price))}</b>${a.unit ? `<div class="cell-note">за 1 ${escapeAttr(a.unit)}</div>` : ''}</td>
+      <td class="c-h1">${pctHtml(a.change1h)}</td>
+      <td class="c-h24">${pctHtml(a.change24h)}</td>
+      <td class="c-cap">${a.marketCap != null ? `<span title="${escapeAttr(fmtRef(a.marketCap, 0))}">${fmtCompactRef(a.marketCap)}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="c-vol">${a.volume != null ? fmtCompactRef(a.volume) : '<span class="muted">—</span>'}</td>
+      <td class="c-hold">${a.holders != null ? fmt(a.holders, 0) : '<span class="muted">—</span>'}</td>
+      <td class="c-spark">${sparkHtml(a.ticker, a.price, a.change24h)}</td>
+      <td class="c-buy"><button type="button" class="buy-btn" data-buy>Купить</button></td>
     </tr>`;
   }).join('');
 }
+
+// ── Карточки над списком: состояние рынка и лидеры ───────────────────────────
+const MOODS = [[20, 'Крайний страх'], [40, 'Страх'], [60, 'Нейтрально'], [80, 'Жадность'], [101, 'Крайняя жадность']];
+
+function renderOverview() {
+  const assets = visibleAssets().map(a => ({ ticker: a.ticker, ...marketStats[a.ticker] }));
+  const known  = assets.filter(a => a.change24h != null);
+  const sum    = (list, value) => list.reduce((s, a) => s + (value(a) || 0), 0);
+  const set    = (id, text) => { document.getElementById(id).textContent = text; };
+
+  set('ovCap', fmtCompactRef(sum(assets, a => a.marketCap)));
+  set('ovVolume', fmtCompactRef(sum(assets, a => a.volume24)));
+  const capNow = sum(known, a => a.marketCap);
+  const capOld = sum(known, a => a.marketCap / (1 + a.change24h / 100));
+  document.getElementById('ovCapChange').innerHTML = capOld > 0 ? pctHtml((capNow / capOld - 1) * 100) : '';
+
+  // Страх и жадность: половину даёт перевес растущих активов над падающими,
+  // половину — среднее изменение (±10% за сутки — это уже край шкалы)
+  let mood = null;
+  if (known.length) {
+    const breadth = sum(known, a => Math.sign(a.change24h)) / known.length;
+    const average = sum(known, a => a.change24h) / known.length;
+    mood = Math.round(50 + 25 * breadth + 25 * Math.max(-1, Math.min(1, average / 10)));
+  }
+  set('gaugeValue', mood == null ? '—' : mood);
+  set('gaugeLabel', mood == null ? 'Мало данных' : MOODS.find(([limit]) => mood < limit)[1]);
+  document.getElementById('gaugeDot').classList.toggle('hidden', mood == null);
+  document.getElementById('gaugeDot').setAttribute('transform', `rotate(${(mood ?? 50) * 1.8} 60 60)`);
+
+  const movers = (id, list) => {
+    document.getElementById(id).innerHTML = list.slice(0, 4).map(a =>
+      `<a class="mover" href="${escapeAttr(assetRoute(a.ticker))}">${iconHtml(a.ticker)}<span class="mover-name">${a.ticker}</span>${pctHtml(a.change24h)}</a>`
+    ).join('') || '<div class="muted mover">—</div>';
+  };
+  const sorted = [...known].sort((a, b) => b.change24h - a.change24h);
+  movers('ovGainers', sorted.filter(a => a.change24h > 0));
+  movers('ovLosers',  sorted.filter(a => a.change24h < 0).reverse());
+}
+
+// ── Поиск актива ─────────────────────────────────────────────────────────────
+(function initSearch() {
+  const input = document.getElementById('assetSearch');
+  const box   = document.getElementById('searchResults');
+  const close = () => box.classList.add('hidden');
+  const update = () => {
+    const q = input.value.trim().toLowerCase();
+    if (!q) { close(); return; }
+    // Ищем и по русскому названию, и по переведённому
+    const found = visibleAssets()
+      .map(a => ({ ticker: a.ticker, name: a.name || marketStats[a.ticker]?.name || '' }))
+      .filter(a => [a.ticker, a.name, tr(a.name)].some(text => text.toLowerCase().includes(q)))
+      .sort((a, b) => b.ticker.toLowerCase().startsWith(q) - a.ticker.toLowerCase().startsWith(q))
+      .slice(0, 8);
+    box.innerHTML = found.map(a => `<a class="search-item" href="${escapeAttr(assetRoute(a.ticker))}">${iconHtml(a.ticker)}<b>${a.ticker}</b><span class="muted">${escapeAttr(a.name)}</span></a>`).join('')
+      || '<div class="search-item muted">Ничего не найдено</div>';
+    box.classList.remove('hidden');
+  };
+  input.addEventListener('input', update);
+  input.addEventListener('focus', update);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { close(); input.blur(); }
+    const first = box.querySelector('a');
+    if (e.key === 'Enter' && first && !box.classList.contains('hidden')) first.click();
+  });
+  box.addEventListener('click', e => { if (e.target.closest('a')) { input.value = ''; input.blur(); close(); } });
+  document.addEventListener('click', e => { if (!e.target.closest('.search-wrap')) close(); });
+  document.addEventListener('keydown', e => {
+    if (e.key !== '/' || !myUsername || e.target.closest('input, textarea, select, dialog')) return;
+    e.preventDefault();
+    input.focus();
+  });
+})();
+
+// ── Быстрая покупка ──────────────────────────────────────────────────────────
+let quickCoin = null;
+const quickDialog = document.getElementById('quickBuy');
+const quickUsd    = document.getElementById('quickBuyUsd');
+
+function openQuickBuy(ticker) {
+  quickCoin = ticker;
+  const price = prices[ticker] || 0;
+  document.getElementById('quickBuyTitle').textContent = `Купить ${ticker}`;
+  document.getElementById('quickBuyPrice').textContent = `Цена ${fmtRef(price, priceDecimals(price))}, у вас ${fmtRef(lastWallet?.usd || 0)}`;
+  quickUsd.value = '';
+  updateQuickHint();
+  quickDialog.showModal();
+  quickUsd.focus();
+}
+
+// Сколько получится купить на введённую сумму; не больше, чем есть у биржи
+function quickQty() {
+  const usd = parseFloat(quickUsd.value);
+  if (!(usd > 0)) return 0;
+  return Math.min(tradeQtyForUsd(quickCoin, 'buy', usd) * TRADE_ROUNDING, marketStats[quickCoin]?.exchangeReserve ?? Infinity);
+}
+
+function updateQuickHint() {
+  document.getElementById('quickBuyError').textContent = '';
+  const qty = quickQty();
+  document.getElementById('quickBuyHint').textContent = qty > 0 ? `≈ ${fmtGoods(qty, quickCoin)}${impactNote(quickCoin, 'buy', qty)}` : '';
+}
+
+quickUsd.addEventListener('input', updateQuickHint);
+document.getElementById('quickBuyClose').addEventListener('click', () => quickDialog.close());
+quickDialog.addEventListener('click', e => {
+  if (e.target === quickDialog) { quickDialog.close(); return; } // щелчок мимо окна
+  const preset = e.target.closest('[data-quick]')?.dataset.quick;
+  if (!preset) return;
+  quickUsd.value = preset === 'max' ? Math.floor((lastWallet?.usd || 0) * 100) / 100 : preset;
+  updateQuickHint();
+});
+document.getElementById('quickBuyForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = document.getElementById('quickBuyError');
+  const btn = document.getElementById('quickBuySubmit');
+  const amount = quickQty();
+  err.textContent = '';
+  if (!(amount > 0)) { err.textContent = 'Укажи сумму'; return; }
+  btn.disabled = true; // двойное нажатие не должно купить дважды
+  try {
+    const res = await api('POST', '/api/trade', { coin: quickCoin, amount, action: 'buy' });
+    if (res.error) { err.textContent = res.error; return; }
+    quickDialog.close();
+    loadState();
+  } catch (_) {
+    err.textContent = 'Нет связи с сервером';
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 // ── КАРТА РЫНКА (squarified treemap) ────────────────────────────────────────
 // Тот же алгоритм и та же раскладка, что и в админке (public/js/admin.js) —
@@ -1181,6 +1378,9 @@ document.getElementById('assetListBody')?.addEventListener('click', e => {
   const row = e.target.closest('[data-asset]');
   if (!row) return;
   if (e.target.closest('a')) return; // по ссылке перейдёт сам браузер (в т.ч. в новой вкладке)
+  const star = e.target.closest('[data-star]'), buy = e.target.closest('[data-buy]');
+  if (star) { toggleFavorite(row.dataset.asset); return; }
+  if (buy)  { openQuickBuy(row.dataset.asset); return; }
   navigate(assetRoute(row.dataset.asset));
 });
 
@@ -1225,7 +1425,7 @@ function renderAssetHeader() {
   if (highEl) highEl.textContent = stats24 ? fmtRef(stats24.high, dec) : '—';
   if (lowEl)  lowEl.textContent  = stats24 ? fmtRef(stats24.low, dec)  : '—';
   if (volEl) {
-    const vol = (marketStats[ticker] || {}).volume10;
+    const vol = (marketStats[ticker] || {}).volume24;
     volEl.textContent = vol != null ? fmtCompactRef(vol) : '—';
   }
 }
@@ -1672,7 +1872,8 @@ async function loadTopHolders(ticker) {
 function renderFeed(events) {
   const feed = document.getElementById('activityFeed');
   if (!feed) return;
-  feed.innerHTML = [...events].reverse().map(e => {
+  feed.innerHTML = events.map(e => // приходят от новых к старым
+    {
     const t = new Date(e.ts);
     const time = t.getHours().toString().padStart(2,'0') + ':' + t.getMinutes().toString().padStart(2,'0');
     return `<div class="feed-item"><span>${escapeAttr(e.text)}</span><span class="feed-time">${time}</span></div>`;
@@ -2386,6 +2587,8 @@ socket.on('marketStats', s => {
   if (currentTab === 'treemap') renderPlayerTreemap();
 });
 
+setInterval(() => { if (myUsername) loadSparklines(); }, 5 * 60_000);
+
 socket.on('ammPoolUpdate', () => loadAmmPools());
 socket.on('ammSettingsUpdate', () => loadAmmPools());
 
@@ -2440,6 +2643,7 @@ socket.on('coinsUpdated', ({ coins }) => {
   updateChartCoins(coins);
   if (currentAsset && !coins.includes(currentAsset)) redirect(tabRoute('trading'));
   loadState();
+  loadSparklines();
   loadOrders();
   loadOrderBook();
 });
@@ -2454,7 +2658,7 @@ socket.on('coinsUpdated', ({ coins }) => {
   const html = document.documentElement;
   if (!btn) return;
   const syncIcon = () => {
-    btn.textContent = html.getAttribute('data-theme') === 'dark' ? '☀️' : '🌙';
+    btn.textContent = html.getAttribute('data-theme') === 'dark' ? 'Светлая тема' : 'Тёмная тема';
   };
   syncIcon();
   btn.addEventListener('click', () => {

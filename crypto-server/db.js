@@ -108,7 +108,7 @@ let mongoClient = null;
 const COLLECTION_NAMES = [
   'users', 'wallets', 'loans', 'events', 'prices', 'customCoins', 'bots',
   'priceHistory', 'orders', 'companies', 'currencies', 'unions', 'tradeRestrictions',
-  'settings', 'ammPools', 'ammPriceHistory', 'invites', 'contracts', 'companyApplications',
+  'settings', 'ammPools', 'ammPriceHistory', 'invites', 'contracts', 'companyApplications', 'volumeHistory',
 ];
 
 const DEFAULT_BOTS = [
@@ -192,6 +192,9 @@ async function initDb() {
   // limit(), а история никогда не удаляется и может разрастись до
   // сотен тысяч записей — тот же класс проблемы, что уже ловили на NeDB.
   await db.priceHistory.ensureIndex({ fields: { coin: 1, ts: -1 } });
+
+  // Лента событий читается с конца
+  await db.events.ensureIndex({ fieldName: 'ts' });
 
   // Индексы стакана лимитных ордеров
   await db.orders.ensureIndex({ fieldName: 'username' });

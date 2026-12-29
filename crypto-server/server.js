@@ -247,6 +247,7 @@ initDb().then(async () => {
   if (savedSpeed && Number.isFinite(savedSpeed.value) && savedSpeed.value > 0) {
     tickSpeedMs = savedSpeed.value;
   }
+  await require('./game/marketHistory').loadMarketHistory();
   startMarketTimer();
 
   // HOST=127.0.0.1 — принимать подключения только от nginx на этом же сервере
@@ -272,6 +273,7 @@ function shutdown(signal) {
   clearInterval(marketTimer);
   io.close();
   httpServer.close(async () => {
+    await require('./game/marketHistory').saveVolumes().catch(() => {});
     await closeDb().catch(() => {});
     console.log('✅ Сервер остановлен, соединение с MongoDB закрыто.');
   });

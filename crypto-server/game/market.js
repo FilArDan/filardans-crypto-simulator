@@ -192,7 +192,8 @@ async function tick(io) {
 
   // Снимок объёма торгов за этот тик (боты + матчинг лимитных ордеров уже
   // отработали выше) — в скользящее окно последних тиков для списка активов.
-  require('./volume').rotateTick(coins);
+  const volumes = require('./volume').rotateTick(coins);
+  await require('./marketHistory').recordTick(updatedPrices, volumes);
 
   await accrueInterest(io, updatedPrices, priceHistory);
 

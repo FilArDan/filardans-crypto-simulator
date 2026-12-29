@@ -21,8 +21,9 @@ function recordTrade(coin, usdAmount) {
 }
 
 // Вызывается ровно один раз за тик, уже после того как все сделки этого
-// цикла (боты + матчинг лимитных ордеров) отработали.
+// цикла (боты + матчинг лимитных ордеров) отработали. Возвращает объёмы тика.
 function rotateTick(coins) {
+  const finished = { ...currentTick };
   const known = new Set([...Object.keys(history), ...Object.keys(currentTick), ...(coins || [])]);
   known.forEach(coin => {
     if (!history[coin]) history[coin] = [];
@@ -30,6 +31,7 @@ function rotateTick(coins) {
     if (history[coin].length > WINDOW) history[coin].shift();
     currentTick[coin] = 0;
   });
+  return finished;
 }
 
 function getVolume(coin) {

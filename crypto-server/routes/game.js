@@ -22,6 +22,7 @@ const {
   listUnions, listUnionsAdmin, returnHoldingsToReserve,
 } = require('../game/unions');
 const { getMarketStats } = require('../game/marketStats');
+const { allSparklines } = require('../game/marketHistory');
 const amm = require('../game/amm');
 const { quoteTrade, impactFactor } = require('../game/pricing');
 const { withMoneyLock } = require('../game/lock');
@@ -155,6 +156,9 @@ router.get('/price-history', auth, async (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
+// Мини-графики за сутки для списка активов (game/marketHistory.js)
+router.get('/sparklines', auth, (req, res) => res.json(allSparklines()));
+
 // ── ТОП ДЕРЖАТЕЛЕЙ АКТИВА ────────────────────────────────────────────────────
 // Игроки + боты, у кого положительный баланс тикера (монета, компания или
 // союзный токен — все они технически один и тот же тип поля в db.wallets/
@@ -205,7 +209,8 @@ router.get('/state', auth, async (req, res) => {
     const priceImpacts = await getPriceImpacts();
     const wallet     = await db.wallets.findOne({ username: req.session.username });
     const loans      = await db.loans.find({ username: req.session.username, paid: { $ne: true } });
-    const events     = await db.events.find({}).sort({ ts: -1 }).limit(25);
+    // Отметки о тиках идут каждые несколько секунд и вытеснили бы всё остальное
+    const events     = await db.events.find({ text: { $ne: 'Торговый цикл завершён 📈' } }).sort({ ts: -1 }).limit(25);
     const allWallets = await db.wallets.find({ username: { $ne: 'admin' } });
     const allCoins   = await getAllCoins();
     const allUsers   = await db.users.find({});
@@ -304,7 +309,7 @@ router.post('/trade', auth, async (req, res) => {
       await applyTradePressure(coin, amount, 'buy');
       const updatedPrices = await getAllPrices();
       const updated       = await db.wallets.findOne({ username: req.session.username });
-      const txt = `${req.session.username} купил ${amount} ${coin} за $${cost.toFixed(2)} (ask: $${askPrice.toFixed(4)}, комиссия: $${feeAmount.toFixed(2)})`;
+      const txt = `${req.session.username} купил ${Number(amount.toPrecision(6))} ${coin} за $${cost.toFixed(2)} (ask: $${askPrice.toFixed(4)}, комиссия: $${feeAmount.toFixed(2)})`;
       const ev  = { ts: Date.now(), text: txt };
       await db.events.insert(ev);
       io.emit('newEvent', ev);
@@ -337,7 +342,7 @@ router.post('/trade', auth, async (req, res) => {
       await applyTradePressure(coin, amount, 'sell');
       const updatedPrices = await getAllPrices();
       const updated       = await db.wallets.findOne({ username: req.session.username });
-      const txt = `${req.session.username} продал ${amount} ${coin} за $${proceeds.toFixed(2)} (bid: $${bidPrice.toFixed(4)}, комиссия: $${feeAmount.toFixed(2)})`;
+      const txt = `${req.session.username} продал ${Number(amount.toPrecision(6))} ${coin} за $${proceeds.toFixed(2)} (bid: $${bidPrice.toFixed(4)}, комиссия: $${feeAmount.toFixed(2)})`;
       const ev  = { ts: Date.now(), text: txt };
       await db.events.insert(ev);
       io.emit('newEvent', ev);

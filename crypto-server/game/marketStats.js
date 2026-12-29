@@ -1,6 +1,7 @@
 const { db, EXCHANGE_USERNAME, COIN_META } = require('../db');
 const { priceHistory } = require('./bots');
 const { getVolume } = require('./volume');
+const { changeOver, volume24, HOUR_MS, DAY_MS } = require('./marketHistory');
 
 // Сводка для сортировки/отображения в списке активов: изменение цены за
 // последний тик и за последние 10 тиков, Market Cap и Circulating supply
@@ -39,11 +40,17 @@ async function getAssetNames() {
 }
 
 async function getMarketStats() {
-  const [docs, exchWallet, names] = await Promise.all([
+  const [docs, wallets, bots, names] = await Promise.all([
     db.prices.find({}),
-    db.wallets.findOne({ username: EXCHANGE_USERNAME }),
+    db.wallets.find({}),
+    db.bots.find({}),
     getAssetNames(),
   ]);
+  const exchWallet = wallets.find(w => w.username === EXCHANGE_USERNAME);
+  const owners = [
+    ...wallets.filter(w => w !== exchWallet && !w.username.startsWith('UNION_')),
+    ...bots.map(b => b.held || {}),
+  ];
   const stats = {};
   for (const d of docs) {
     const hist = priceHistory[d.coin] || []; // цены за последние тики, от старых к новым
@@ -69,6 +76,10 @@ async function getMarketStats() {
       change1:     (cur != null && prev1  > 0) ? (cur - prev1)  / prev1  * 100 : null,
       change10:    (cur != null && prev10 > 0 && n >= 3) ? (cur - prev10) / prev10 * 100 : null,
       volume10:    getVolume(d.coin),
+      change1h:    changeOver(d.coin, HOUR_MS, d.price),
+      change24h:   changeOver(d.coin, DAY_MS, d.price),
+      volume24:    volume24(d.coin),
+      holders:     owners.filter(o => o[d.coin] > 0).length,
       icon:        d.icon || null,
     };
   }

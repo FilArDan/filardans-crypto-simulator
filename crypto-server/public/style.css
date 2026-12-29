@@ -1,19 +1,21 @@
 /* ===== DESIGN TOKENS ===== */
 :root,[data-theme="light"]{
-  --bg:#f7f6f2;--sf:#ffffff;--sf2:#f3f0ec;--sf3:#edeae5;
-  --txt:#28251d;--mu:#7a7974;--fa:#bab9b4;--bd:rgba(40,37,29,.12);
-  --pri:#01696f;--prih:#0c4e54;
-  --dan:#a12c7b;--danh:#7d1e5e;
-  --ok:#437a22;--warn:#da7101;
-  --sh:0 6px 24px rgba(0,0,0,.08);--r:16px;
+  color-scheme:light;
+  --bg:#ffffff;--sf:#ffffff;--sf2:#f4f6f9;--sf3:#e8ecf2;
+  --txt:#0d1421;--mu:#5d6a80;--fa:#a6b0c3;--bd:#e4e8ef;
+  --pri:#01696f;--prih:#0c4e54;--on-pri:#fff;
+  --dan:#d6293e;--danh:#b51f32;
+  --ok:#0b8a50;--okh:#08703f;--on-ok:#fff;--warn:#b85c00;
+  --sh:0 2px 10px rgba(18,32,64,.07);--r:12px;
 }
 [data-theme="dark"]{
-  --bg:#171614;--sf:#1c1b19;--sf2:#222120;--sf3:#2a2826;
-  --txt:#cdccca;--mu:#797876;--fa:#4a4947;--bd:rgba(255,255,255,.09);
-  --pri:#4f98a3;--prih:#6db4bf;
-  --dan:#d163a7;--danh:#db80bb;
-  --ok:#6daa45;--warn:#fdab43;
-  --sh:0 10px 32px rgba(0,0,0,.36);--r:16px;
+  color-scheme:dark;
+  --bg:#0b0d10;--sf:#13161b;--sf2:#1c2027;--sf3:#282d36;
+  --txt:#eaecef;--mu:#8b93a1;--fa:#4b525e;--bd:#242932;
+  --pri:#45b3c0;--prih:#66c7d2;--on-pri:#041416;
+  --dan:#f6465d;--danh:#ff6b7e;
+  --ok:#2ebd85;--okh:#45d39b;--on-ok:#03150d;--warn:#fdab43;
+  --sh:none;--r:12px;
 }
 
 /* ===== RESET ===== */
@@ -27,6 +29,9 @@ img{display:block;max-width:100%;}
 [hidden]{display:none!important;}
 .hidden{display:none!important;}
 
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px;}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;}}
+
 /* ===== SHARED ===== */
 .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mu);margin-bottom:5px;}
 .lbl-inline{font-size:12px;color:var(--mu);}
@@ -34,7 +39,7 @@ img{display:block;max-width:100%;}
 .dn{color:var(--dan);font-weight:700;}
 .muted{color:var(--mu);}
 .badge{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;letter-spacing:.04em;}
-.badge-ok{background:var(--ok);color:#fff;}
+.badge-ok{background:var(--ok);color:var(--on-ok);}
 .badge-warn{background:var(--warn);color:#fff;}
 .err-msg{color:var(--dan);font-size:13px;min-height:18px;margin-top:4px;}
 
@@ -49,7 +54,7 @@ img{display:block;max-width:100%;}
 .auth-switch{font-size:13px;color:var(--mu);text-align:center;}
 .auth-switch a{color:var(--pri);font-weight:600;}
 label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500;}
-input[type=text],input[type=password],input[type=number],input[type=url],select{
+input[type=text],input[type=search],input[type=password],input[type=number],input[type=url],select{
   padding:9px 12px;background:var(--sf2);border:1px solid var(--bd);
   border-radius:10px;font-size:13px;outline:none;width:100%;
   transition:border-color .15s;color:var(--txt);}
@@ -58,12 +63,12 @@ input:focus,select:focus{border-color:var(--pri);}
 /* ===== BUTTONS ===== */
 .btn{padding:9px 16px;border-radius:10px;border:none;font-size:13px;font-weight:700;transition:background .15s,opacity .15s;}
 .btn:active{opacity:.85;}
-.btn-primary{background:var(--pri);color:#fff;width:100%;}
+.btn-primary{background:var(--pri);color:var(--on-pri);width:100%;}
 .btn-primary:hover{background:var(--prih);}
 .btn-secondary{background:var(--sf2);color:var(--txt);border:1px solid var(--bd);width:100%;}
 .btn-secondary:hover{background:var(--sf3);}
-.btn-ok{background:var(--ok);color:#fff;}
-.btn-ok:hover{background:#2e5c10;}
+.btn-ok{background:var(--ok);color:var(--on-ok);}
+.btn-ok:hover{background:var(--okh);}
 .btn-dan{background:var(--dan);color:#fff;}
 .btn-dan:hover{background:var(--danh);}
 .btn-sm{padding:7px 14px;font-size:13px;width:auto!important;}
@@ -71,32 +76,83 @@ input:focus,select:focus{border-color:var(--pri);}
 .tbtn:hover{background:var(--sf2);}
 .lang-select{width:auto;padding:8px 10px;font-size:13px;align-self:center;}
 
-/* ===== APP SHELL ===== */
-.app{max-width:1320px;margin:0 auto;padding:16px 20px;}
-.app-shell{display:flex;align-items:flex-start;gap:20px;}
-.player-sidebar{width:180px;flex-shrink:0;display:flex;flex-direction:column;gap:3px;position:sticky;top:16px;}
-.player-sidebar .side-link{
-  display:flex;align-items:center;gap:9px;width:100%;text-align:left;
-  padding:10px 13px;border-radius:10px;border:1px solid transparent;
-  background:transparent;color:var(--mu);font-size:13px;font-weight:600;
-  transition:background .15s,color .15s;
+/* ===== ШАПКА ===== */
+.app-header{position:sticky;top:0;z-index:40;background:var(--bg);border-bottom:1px solid var(--bd);}
+.app-header-in{max-width:1600px;margin:0 auto;padding:0 20px;min-height:60px;display:flex;align-items:center;gap:10px;}
+.brand{display:flex;align-items:center;gap:9px;color:inherit;text-decoration:none;margin-right:14px;}
+.brand .logo-icon{width:30px;height:30px;}
+.brand-name{font-weight:800;font-size:16px;letter-spacing:-.3px;white-space:nowrap;}
+.top-nav{display:flex;gap:2px;margin-right:auto;}
+.top-nav .side-link{padding:8px 12px;border:none;border-radius:8px;background:transparent;font-size:14px;font-weight:600;white-space:nowrap;transition:color .15s;}
+.top-nav .side-link:hover,.top-nav .side-link.active{color:var(--pri);}
+.app-main{max-width:1600px;margin:0 auto;padding:16px 20px 40px;}
+
+.search-wrap{position:relative;width:240px;}
+#assetSearch{height:38px;padding-right:34px;}
+#assetSearch::-webkit-search-cancel-button{display:none;}
+.search-key{position:absolute;right:9px;top:9px;width:20px;height:20px;display:grid;place-items:center;border-radius:5px;background:var(--sf3);color:var(--mu);font:600 11px 'Inter',sans-serif;pointer-events:none;}
+#assetSearch:focus ~ .search-key{visibility:hidden;}
+.search-results,.user-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:50;background:var(--sf);border:1px solid var(--bd);border-radius:var(--r);box-shadow:0 12px 32px rgba(0,0,0,.28);padding:6px;}
+.search-results{width:100%;min-width:280px;}
+.search-item{display:flex;align-items:center;gap:9px;padding:8px;border-radius:8px;color:inherit;text-decoration:none;font-size:13px;}
+a.search-item:hover,a.search-item:focus-visible{background:var(--sf2);}
+.search-item .muted{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+.user-menu-wrap{position:relative;}
+.user-menu{width:230px;display:flex;flex-direction:column;}
+.menu-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:9px 10px;border:none;border-radius:8px;background:transparent;text-align:left;font-size:13px;font-weight:500;}
+button.menu-item:hover{background:var(--sf2);}
+.menu-static{padding:4px 10px;}
+.menu-danger{color:var(--dan);}
+
+@media(max-width:1180px){
+  .brand-name{display:none;}
+  .brand{margin-right:0;}
 }
-.player-sidebar .side-link .ic{font-size:16px;line-height:1;}
-.player-sidebar .side-link:hover{background:var(--sf2);color:var(--txt);}
-.player-sidebar .side-link.active{background:var(--pri);color:#fff;}
-.app-main{flex:1;min-width:0;}
-@media(max-width:860px){
-  .app-shell{flex-direction:column;}
-  .player-sidebar{width:100%;flex-direction:row;overflow-x:auto;position:static;padding-bottom:2px;}
-  .player-sidebar .side-link{width:auto;white-space:nowrap;}
+/* Узкий экран: разделы уходят во вторую строку и листаются вбок */
+@media(max-width:960px){
+  .app-header-in{flex-wrap:wrap;gap:8px;padding:10px 14px 0;}
+  .top-nav{order:9;flex:1 0 100%;overflow-x:auto;scrollbar-width:none;margin:0;}
+  .top-nav .side-link{padding:8px 10px 11px;}
+  .search-wrap{flex:1;width:auto;}
+  .search-key{display:none;}
+  .search-results{right:auto;left:0;}
+  .app-main{padding:12px 14px 32px;}
+}
+@media(max-width:640px){#playerName{display:none;}.profile-chip{padding:4px;}}
+
+/* ===== КАРТОЧКИ НАД РЫНКОМ ===== */
+.overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
+.ov-card{background:var(--sf);border:1px solid var(--bd);border-radius:var(--r);box-shadow:var(--sh);padding:14px 16px;height:206px;display:flex;flex-direction:column;overflow:hidden;}
+.ov-card h2{font-size:14px;font-weight:700;margin-bottom:10px;}
+.ov-lbl{font-size:12px;color:var(--mu);}
+.ov-num{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;}
+.ov-market{display:grid;grid-template-columns:1fr 1fr;gap:12px;flex:1;min-height:0;}
+.gauge{position:relative;text-align:center;align-self:center;}
+.gauge svg{display:block;width:100%;max-width:150px;margin:0 auto;overflow:visible;}
+.gauge-dot{fill:var(--txt);stroke:var(--sf);stroke-width:3;transition:transform .4s;}
+.gauge-value{margin-top:-34px;font-size:24px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;}
+.gauge-label{font-size:12px;color:var(--mu);margin-top:6px;}
+.ov-tiles{display:grid;gap:8px;grid-auto-rows:1fr;}
+.ov-tile{background:var(--sf2);border-radius:8px;padding:8px 10px;font-size:12px;min-width:0;}
+.ov-movers{display:grid;grid-template-columns:1fr 1fr;gap:18px;}
+.mover{display:flex;align-items:center;gap:7px;padding:5px 0;font-size:13px;color:inherit;text-decoration:none;font-variant-numeric:tabular-nums;}
+.mover-name{font-weight:600;margin-right:auto;overflow:hidden;text-overflow:ellipsis;}
+a.mover:hover .mover-name{color:var(--pri);}
+.mover .coin-badge{width:20px;height:20px;font-size:10px;}
+.ov-card .feed{max-height:none;flex:1;min-height:0;gap:0;}
+.ov-card .feed-item{background:none;border-radius:0;padding:6px 4px 6px 0;border-bottom:1px solid var(--bd);overflow-wrap:anywhere;}
+.ov-card .feed-item:last-child{border-bottom:none;}
+@media(max-width:1380px){.overview{grid-template-columns:1fr 1fr;}}
+/* Телефон: карточки листаются вбок, чтобы до списка активов было недалеко */
+@media(max-width:640px){
+  .overview{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 -14px;padding:0 14px;scroll-padding:0 14px;}
+  .ov-card{flex:0 0 88%;scroll-snap-align:start;}
 }
 
-/* ===== ТОРГОВЛЯ: рынок + рейтинг держав рядом ===== */
-/* minmax(0,1fr): широкая таблица прокручивается внутри карточки, а не
-   выталкивает рейтинг за край страницы */
-#appScreen.app{max-width:1600px;}
-.trading-top-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start;}
-@media(max-width:1180px){.trading-top-grid{grid-template-columns:minmax(0,1fr);}}
+/* ===== ЗНАЧКИ АКТИВОВ ===== */
+.coin-badge{position:relative;display:grid;place-items:center;width:32px;height:32px;flex-shrink:0;border-radius:50%;overflow:hidden;background:var(--sf3);font-size:13px;font-weight:700;color:var(--mu);}
+.coin-badge img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--sf3);}
 
 /* ===== РЕЙТИНГ ДЕРЖАВ (список карточек, не таблица — см. renderLeaderboard) === */
 .leader-list{display:flex;flex-direction:column;gap:10px;}
@@ -108,16 +164,18 @@ input:focus,select:focus{border-color:var(--pri);}
 .leader-total{font-weight:700;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .leader-bar{flex:1;height:6px;background:var(--sf2);border-radius:999px;overflow:hidden;min-width:40px;}
 .leader-bar span{display:block;height:100%;background:var(--pri);border-radius:999px;transition:width .4s;}
+/* .topbar и .topbar-right — шапка админки */
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap;}
 .logo-row{display:flex;align-items:center;gap:10px;}
 .logo-row .logo-icon{width:36px;height:36px;}
 h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 .sub{color:var(--mu);font-size:12px;margin-top:1px;}
 .topbar-right{display:flex;align-items:center;gap:8px;}
-#playerName{font-weight:700;font-size:13px;}
+#playerName{font-weight:600;font-size:13px;}
 
 /* ===== УВЕДОМЛЕНИЯ ===== */
 .notif-wrap{position:relative;}
+.notif-wrap .tbtn{display:grid;place-items:center;padding:0;width:38px;min-width:38px;min-height:38px;border-radius:10px;}
 .notif-badge{
   position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 4px;
   background:var(--dan);color:#fff;border-radius:999px;font-size:11px;font-weight:800;
@@ -132,6 +190,7 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
   display:flex;align-items:center;justify-content:space-between;gap:8px;
   padding:10px 12px;border-bottom:1px solid var(--bd);font-weight:700;font-size:13px;
 }
+@media(max-width:960px){.notif-panel{position:fixed;top:58px;left:14px;right:14px;width:auto;max-width:none;}}
 .notif-list{overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:6px;}
 .notif-empty{color:var(--mu);text-align:center;padding:20px 10px;font-size:13px;}
 
@@ -141,7 +200,7 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 .avatar{border-radius:50%;object-fit:cover;flex-shrink:0;background:var(--sf2);}
 .avatar-sm{width:26px;height:26px;}
 .avatar-lg{width:64px;height:64px;font-size:24px;}
-.avatar-fallback{display:flex;align-items:center;justify-content:center;background:var(--pri);color:#fff;font-weight:800;font-size:12px;}
+.avatar-fallback{display:flex;align-items:center;justify-content:center;background:var(--pri);color:var(--on-pri);font-weight:800;font-size:12px;}
 .avatar-lg.avatar-fallback{font-size:24px;}
 .profile-avatar-row{display:flex;align-items:center;gap:16px;}
 
@@ -150,18 +209,29 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 
 .ui-mode-toggle{display:flex;gap:8px;flex-wrap:wrap;}
 .ui-mode-btn{border:1px solid var(--bd);background:var(--sf2);border-radius:10px;padding:9px 16px;font-size:13px;font-weight:700;transition:background .15s,color .15s;}
-.ui-mode-btn.on{background:var(--pri);color:#fff;border-color:transparent;}
+.ui-mode-btn.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
 .ui-mode-btn:hover:not(.on){background:var(--sf3);}
 
 /* ===== УПРОЩЁННЫЙ РЕЖИМ ===== */
 .simple-trade-cell{display:flex;align-items:center;gap:6px;}
 .simple-amount{width:90px;padding:6px 8px;font-size:12px;}
 
-/* ===== STATS ===== */
+/* ===== БАЛАНС ===== */
+/* Сетка карточек — в админке; у игрока баланс стоит строкой или в карточке */
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:0;}
 .stat{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:10px 14px;box-shadow:var(--sh);}
 .val{font-size:clamp(15px,1.8vw,21px);font-weight:800;font-variant-numeric:tabular-nums;}
 .lbl{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--mu);margin-bottom:3px;}
+.stat-note{font-size:11px;color:var(--mu);}
+.stat-note:empty{display:none;}
+#stats{display:flex;flex-wrap:wrap;gap:8px 28px;}
+#stats .stat{background:none;border:none;box-shadow:none;padding:0;display:flex;align-items:baseline;gap:7px;}
+#stats .lbl{font-size:12px;text-transform:none;letter-spacing:0;margin:0;}
+#stats .val{font-size:14px;}
+#statsHome #stats{flex-direction:column;gap:7px;}
+#statsHome #stats .stat{justify-content:space-between;}
+#statsHome #stats .stat-total{display:block;margin-bottom:4px;}
+#statsHome #stats .stat-total .val{font-size:26px;letter-spacing:-.5px;line-height:1.25;}
 
 /* ===== TICKER ===== */
 .ticker-wrap{background:var(--sf);border:1px solid var(--bd);border-radius:var(--r);box-shadow:var(--sh);padding:12px 16px;}
@@ -173,25 +243,62 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 .tick.up .price{color:var(--ok);}
 .tick.dn .price{color:var(--dan);}
 
-/* ===== СПИСОК АКТИВОВ: фиксированные колонки ===== */
-/* Раньше ширина колонок пересчитывалась под контент каждой строки — с живым
-   обновлением цены/капы на каждый тик числа то короче, то длиннее, и вся
-   таблица заметно "прыгала" построчно. table-layout:fixed + colgroup выше
-   держат ширину колонок неизменной; nowrap не даёт компактной записи вроде
-   "23,2 млрд" переноситься на вторую строку из-за случайно узкой колонки. */
-.asset-list-table{table-layout:fixed;}
-.asset-list-table td,.asset-list-table th{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.asset-list-table td:first-child,.asset-list-table th:first-child{white-space:normal;}
-
 /* ===== РЫНКИ / СПИСОК АКТИВОВ ===== */
-.market-nav{display:flex;flex-wrap:wrap;gap:8px;}
-.market-tab{border:1px solid var(--bd);background:var(--sf);box-shadow:var(--sh);border-radius:12px;padding:10px 16px;font-size:13px;font-weight:700;transition:background .15s,color .15s;}
-.market-tab.on{background:var(--pri);color:#fff;border-color:transparent;}
-.market-tab:hover:not(.on){background:var(--sf2);}
+.market-nav{display:flex;gap:24px;margin-top:20px;border-bottom:1px solid var(--bd);overflow-x:auto;scrollbar-width:none;}
+.market-tab{padding:10px 0;border:none;border-bottom:3px solid transparent;background:none;color:var(--mu);font-size:18px;font-weight:600;white-space:nowrap;transition:color .15s;}
+.market-tab:hover{color:var(--txt);}
+.market-tab.on{color:var(--txt);border-bottom-color:var(--pri);}
+
+/* Ширина колонок постоянна: цены меняются каждый тик, и таблица, которая
+   подгоняет ширину под содержимое, всё время дёргалась бы */
+.asset-list-table{table-layout:fixed;font-size:14px;font-variant-numeric:tabular-nums;}
+.asset-list-table th{position:relative;font-size:12px;text-transform:none;letter-spacing:0;padding:12px 10px;white-space:nowrap;}
+.asset-list-table td{padding:0 10px;height:60px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.asset-list-table .up,.asset-list-table .dn{font-weight:600;}
+.asset-list-table :is(th,td):is(.c-price,.c-h1,.c-h24,.c-cap,.c-vol,.c-hold,.c-spark,.c-buy){text-align:right;}
+.asset-list-table td.table-empty{text-align:center;color:var(--mu);}
+col.c-star{width:44px;}col.c-price{width:150px;}col.c-h1,col.c-h24{width:105px;}
+col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spark{width:150px;}col.c-buy{width:110px;}
 .asset-row{cursor:pointer;transition:background .15s;}
 .asset-row:hover{background:var(--sf2);}
-.asset-link{color:inherit;text-decoration:none;}
-.asset-link:hover{text-decoration:underline;}
+.asset-link{color:inherit;text-decoration:none;font-weight:700;}
+.asset-link:hover{color:var(--pri);}
+.coin-cell{display:flex;align-items:center;gap:11px;}
+.coin-text{display:flex;flex-direction:column;min-width:0;line-height:1.35;}
+.coin-name,.cell-note{font-size:12px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;}
+.star{width:28px;height:36px;border:none;background:none;font-size:19px;line-height:1;color:var(--fa);}
+.star:hover,.star.on{color:#f0b90b;}
+.asset-list-table .c-star{padding:0 0 0 8px;}
+.spark{display:inline-block;width:100%;max-width:120px;height:34px;vertical-align:middle;fill:none;stroke-width:1.6;}
+.spark polyline{vector-effect:non-scaling-stroke;}
+.spark.up{stroke:var(--ok);}
+.spark.dn{stroke:var(--dan);}
+.buy-btn{padding:7px 14px;border:1px solid var(--bd);border-radius:8px;background:var(--sf2);font-size:13px;font-weight:600;transition:background .15s,color .15s;}
+.buy-btn:hover{background:var(--ok);border-color:var(--ok);color:var(--on-ok);}
+@media(max-width:1280px){.asset-list-table .c-hold{display:none;}}
+@media(max-width:1120px){.asset-list-table .c-vol{display:none;}}
+@media(max-width:960px){.asset-list-table .c-cap{display:none;}}
+@media(max-width:760px){
+  .asset-list-table :is(.c-h1,.c-buy){display:none;}
+  .market-tab{font-size:16px;}
+}
+@media(max-width:560px){
+  .asset-list-table .c-spark{display:none;}
+  .asset-list-table td,.asset-list-table th{padding-left:6px;padding-right:6px;}
+  col.c-star{width:36px;}col.c-price{width:128px;}col.c-h24{width:88px;}
+  .asset-list-table .c-star{padding-left:0;}
+}
+
+.home-bottom{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;align-items:start;margin-top:24px;}
+@media(max-width:1000px){.home-bottom{grid-template-columns:minmax(0,1fr);}}
+
+/* ===== БЫСТРАЯ ПОКУПКА ===== */
+.quick-buy{margin:auto;width:min(360px,calc(100vw - 28px));padding:18px;border:1px solid var(--bd);border-radius:16px;background:var(--sf);color:var(--txt);}
+.quick-buy::backdrop{background:rgba(0,0,0,.6);}
+.quick-buy .muted{font-size:13px;}
+.qb-head{display:flex;justify-content:space-between;align-items:center;}
+.qb-head h2{font-size:18px;}
+.qb-close{width:32px;height:32px;border:none;border-radius:8px;background:var(--sf2);}
 
 /* ===== СТРАНИЦА АКТИВА ===== */
 .asset-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;}
@@ -212,12 +319,12 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 /* ===== CHART ===== */
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
 .ctab{border:1px solid var(--bd);background:var(--sf2);border-radius:999px;padding:6px 12px;min-height:30px;font-size:12px;font-weight:600;transition:background .15s,color .15s;}
-.ctab.on{background:var(--pri);color:#fff;border-color:transparent;}
+.ctab.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
 .ctab:hover:not(.on){background:var(--sf3);}
 .chart-ranges{display:flex;gap:5px;}
 .chart-range-btn{padding:3px 10px;min-height:24px;border:1px solid var(--bd);background:var(--sf2);border-radius:999px;font-size:11px;font-weight:600;color:var(--mu);transition:background .15s,color .15s;}
 .chart-range-btn:hover{background:var(--sf3);color:var(--txt);}
-.chart-range-btn.on{background:var(--pri);color:#fff;border-color:transparent;}
+.chart-range-btn.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
 .cw{position:relative;height:380px;}
 .draw-toolbar{
   position:absolute;top:10px;left:10px;z-index:10;
@@ -230,7 +337,7 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
   border-radius:8px;font-size:15px;line-height:1;transition:background .15s,color .15s;
 }
 .draw-tool-btn:hover:not(.on){background:var(--sf3);}
-.draw-tool-btn.on{background:var(--pri);color:#fff;border-color:transparent;}
+.draw-tool-btn.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
 .draw-overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:5;}
 .chart-sma-label{
   position:absolute;top:48px;left:54px;z-index:10;pointer-events:none;
@@ -306,7 +413,7 @@ th,td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--bd);}
 th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);font-weight:600;}
 th.sortable{cursor:pointer;user-select:none;white-space:nowrap;transition:color .15s;}
 th.sortable:hover{color:var(--pri);}
-.sort-arrow{display:inline-block;width:8px;color:var(--pri);}
+.sort-arrow{color:var(--pri);}
 tr:last-child td{border-bottom:none;}
 .rank{font-size:15px;}
 .inv-name{font-weight:600;}
@@ -322,7 +429,7 @@ tr:last-child td{border-bottom:none;}
 /* ===== RESPONSIVE ===== */
 @media(max-width:960px){.g3{grid-template-columns:1fr 1fr;}.stats{grid-template-columns:repeat(2,1fr);}}
 @media(max-width:600px){.g3{grid-template-columns:1fr;}.g2{grid-template-columns:1fr;}.stats{grid-template-columns:repeat(2,1fr);}}
-@media(max-width:400px){.stats{grid-template-columns:1fr;}.app{padding:10px;}}
+@media(max-width:400px){.stats{grid-template-columns:1fr;}}
 
 /* Таблицы с большим числом колонок (список активов/портфель/ордера) на узком
    экране превращаются в список карточек — свайпать вбок на телефоне неудобно.
@@ -377,7 +484,7 @@ tr:last-child td{border-bottom:none;}
 }
 .chart-mode-btn.on {
   background: var(--pri);
-  color: #fff;
+  color: var(--on-pri);
   border-color: var(--pri);
 }
 

@@ -67,159 +67,183 @@
 </div>
 
 <!-- APP -->
-<div id="appScreen" class="hidden app">
-<div class="app-shell">
-
-  <!-- БОКОВОЕ МЕНЮ -->
-  <nav class="player-sidebar" id="playerSidebar">
-    <button class="side-link active" data-tab="trading"><span class="ic">📈</span> CEX</button>
-    <button class="side-link" data-tab="treemap"><span class="ic">🗺️</span> Треймап</button>
-    <button class="side-link hidden" id="ammSideLink" data-tab="amm"><span class="ic">💧</span> DEX</button>
-    <button class="side-link" data-tab="bank"><span class="ic">🏦</span> Банк</button>
-    <button class="side-link" data-tab="companies"><span class="ic">🏢</span> Компании</button>
-  </nav>
-
-  <div class="app-main">
-
-  <!-- Topbar -->
-  <div class="topbar">
-    <div class="logo-row">
+<div id="appScreen" class="hidden">
+<header class="app-header">
+  <div class="app-header-in">
+    <a class="brand" href="#/cex" aria-label="Mothership Crypto">
       <svg class="logo-icon" viewBox="0 0 64 64" fill="none" aria-label="Логотип">
         <circle cx="32" cy="32" r="28" stroke="var(--pri)" stroke-width="4"/>
         <path d="M22 36c2.8 3.8 7 6 11.5 6 7.2 0 12.5-4.8 12.5-11 0-6.6-5.6-11-13.8-11H28" stroke="var(--pri)" stroke-width="4" stroke-linecap="round"/>
         <path d="M42 28c-2.4-3.6-6.4-6-10.7-6-7 0-12.3 4.6-12.3 10.6 0 2.2.8 4.2 2.2 5.9" stroke="var(--pri)" stroke-width="4" stroke-linecap="round"/>
         <line x1="32" y1="16" x2="32" y2="48" stroke="var(--pri)" stroke-width="4" stroke-linecap="round"/>
       </svg>
-      <div><h1>Mothership Crypto</h1><div class="sub">Биржа будущего</div></div>
+      <span class="brand-name">Mothership Crypto</span>
+    </a>
+    <nav class="top-nav" id="playerSidebar">
+      <button class="side-link active" data-tab="trading">Рынок</button>
+      <button class="side-link hidden" id="ammSideLink" data-tab="amm">DEX</button>
+      <button class="side-link" data-tab="companies">Компании</button>
+      <button class="side-link" data-tab="bank">Банк</button>
+      <button class="side-link" data-tab="treemap">Карта рынка</button>
+    </nav>
+    <div class="search-wrap">
+      <input id="assetSearch" type="search" placeholder="Поиск актива" aria-label="Поиск актива" autocomplete="off" spellcheck="false">
+      <kbd class="search-key" aria-hidden="true">/</kbd>
+      <div id="searchResults" class="search-results hidden"></div>
     </div>
-    <div class="topbar-right">
-      <button type="button" id="profileBtn" class="profile-chip" title="Профиль">
+    <div class="notif-wrap">
+      <button class="tbtn" id="notifBtn" title="Уведомления" aria-label="Уведомления">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span id="notifBadge" class="notif-badge hidden">0</span>
+      </button>
+      <div id="notifPanel" class="notif-panel hidden">
+        <div class="notif-panel-header">
+          <span>Уведомления</span>
+          <button class="btn btn-secondary btn-sm" id="notifClearBtn">Очистить</button>
+        </div>
+        <div id="notifList" class="notif-list"></div>
+      </div>
+    </div>
+    <div class="user-menu-wrap">
+      <button type="button" id="userMenuBtn" class="profile-chip" title="Меню игрока" aria-haspopup="true" aria-expanded="false">
         <img id="profileAvatar" class="avatar avatar-sm" src="" alt="" hidden>
         <span id="profileAvatarFallback" class="avatar avatar-sm avatar-fallback"></span>
-        <span id="playerName" style="font-weight:600"></span>
+        <span id="playerName"></span>
       </button>
-      <div class="notif-wrap">
-        <button class="tbtn" id="notifBtn" title="Уведомления">
-          🔔
-          <span id="notifBadge" class="notif-badge hidden">0</span>
-        </button>
-        <div id="notifPanel" class="notif-panel hidden">
-          <div class="notif-panel-header">
-            <span>Уведомления</span>
-            <button class="btn btn-secondary btn-sm" id="notifClearBtn">Очистить</button>
-          </div>
-          <div id="notifList" class="notif-list"></div>
-        </div>
+      <div id="userMenu" class="user-menu hidden">
+        <button type="button" class="menu-item" id="profileBtn">Профиль и настройки</button>
+        <div class="menu-item menu-static"><span>Язык</span><select class="lang-select" aria-label="Язык / Language"></select></div>
+        <button type="button" class="menu-item" id="themeBtn"></button>
+        <button type="button" class="menu-item menu-danger" id="logoutBtn">Выйти</button>
       </div>
-      <select class="lang-select" aria-label="Язык / Language"></select>
-      <button class="tbtn" id="themeBtn" title="Сменить тему">☀️</button>
-      <button class="btn btn-secondary btn-sm" id="logoutBtn">Выйти</button>
     </div>
   </div>
+</header>
 
-  <!-- Stats -->
-  <div class="stats">
-    <div class="stat">
-      <div class="lbl">Итого</div>
-      <div id="sTotal" class="val">—</div>
-      <div id="sTotalLocal" style="font-size:11px;color:var(--mu);margin-top:2px"></div>
+<div class="app-main">
+
+  <!-- Баланс: на главной стоит в карточке «Мой портфель», в остальных разделах — строкой сверху (см. placeStats) -->
+  <div id="statsStrip">
+    <div class="stats" id="stats">
+      <div class="stat stat-total">
+        <div class="lbl">Итого</div>
+        <div id="sTotal" class="val">—</div>
+        <div id="sTotalLocal" class="stat-note"></div>
+      </div>
+      <div class="stat">
+        <div class="lbl" id="sCashLbl">Наличные</div>
+        <div id="sCash" class="val">—</div>
+        <div id="sCashBudget" class="stat-note"></div>
+      </div>
+      <div class="stat"><div class="lbl">Активы</div><div id="sPort" class="val">—</div></div>
+      <div class="stat"><div class="lbl">Долг</div><div id="sDebt" class="val">—</div></div>
     </div>
-    <div class="stat"><div class="lbl">Монеты</div><div id="sPort" class="val">—</div></div>
-    <div class="stat">
-      <div class="lbl" id="sCashLbl">Наличные</div>
-      <div id="sCash" class="val">—</div>
-      <div id="sCashBudget" style="font-size:11px;color:var(--mu);margin-top:2px"></div>
-    </div>
-    <div class="stat"><div class="lbl">Долг</div><div id="sDebt" class="val">—</div></div>
   </div>
 
   <!-- HOME VIEW -->
   <div id="homeView">
 
-    <!-- Market nav + Asset list рядом с рейтингом игроков -->
-    <div class="trading-top-grid section-gap">
-
-      <div>
-        <!-- Market nav -->
-        <div class="market-nav-wrap">
-          <div id="marketNav" class="market-nav"></div>
-        </div>
-
-        <!-- Asset list -->
-        <div class="card section-gap">
-          <h2 id="assetListTitle">📊 Активы рынка</h2>
-          <div style="overflow-x:auto">
-            <table class="asset-list-table responsive-table">
-              <colgroup>
-                <col style="width:160px"><col style="width:115px"><col style="width:85px">
-                <col style="width:95px"><col style="width:105px"><col style="width:95px">
-                <col style="width:150px"><col style="width:125px">
-              </colgroup>
-              <thead><tr>
-                <th class="sortable" onclick="setAssetSort('name')">Актив <span class="sort-arrow" data-key="name"></span></th>
-                <th class="sortable" onclick="setAssetSort('price')">Цена <span class="sort-arrow" data-key="price"></span></th>
-                <th class="sortable" onclick="setAssetSort('change1')">Δ 1 тик <span class="sort-arrow" data-key="change1"></span></th>
-                <th class="sortable" onclick="setAssetSort('change10')">Δ 10 тиков <span class="sort-arrow" data-key="change10"></span></th>
-                <th class="sortable" onclick="setAssetSort('marketCap')">Market Cap <span class="sort-arrow" data-key="marketCap"></span></th>
-                <th class="sortable" onclick="setAssetSort('volume')">Volume <span class="sort-arrow" data-key="volume"></span></th>
-                <th class="sortable" onclick="setAssetSort('circulating')">Circulating Supply <span class="sort-arrow" data-key="circulating"></span></th>
-                <th class="sortable" onclick="setAssetSort('supply')">Max Supply <span class="sort-arrow" data-key="supply"></span></th>
-              </tr></thead>
-              <tbody id="assetListBody"></tbody>
-            </table>
+    <div class="overview">
+      <section class="ov-card">
+        <h2>Состояние рынка</h2>
+        <div class="ov-market">
+          <div class="gauge">
+            <svg viewBox="0 0 120 68" fill="none" stroke-width="7" stroke-linecap="butt" aria-hidden="true"><path d="M10 60A50 50 0 0 1 110 60" pathLength="100" stroke="#ea3943" stroke-dasharray="17 200" stroke-dashoffset="-1.5"/><path d="M10 60A50 50 0 0 1 110 60" pathLength="100" stroke="#ea8c00" stroke-dasharray="17 200" stroke-dashoffset="-21.5"/><path d="M10 60A50 50 0 0 1 110 60" pathLength="100" stroke="#f3d42f" stroke-dasharray="17 200" stroke-dashoffset="-41.5"/><path d="M10 60A50 50 0 0 1 110 60" pathLength="100" stroke="#93d900" stroke-dasharray="17 200" stroke-dashoffset="-61.5"/><path d="M10 60A50 50 0 0 1 110 60" pathLength="100" stroke="#16c784" stroke-dasharray="17 200" stroke-dashoffset="-81.5"/><circle id="gaugeDot" cx="10" cy="60" r="6" class="gauge-dot"/></svg>
+            <div class="gauge-value" id="gaugeValue">—</div>
+            <div class="gauge-label" id="gaugeLabel"></div>
+          </div>
+          <div class="ov-tiles">
+            <div class="ov-tile"><div class="ov-lbl">Капитализация</div><div class="ov-num" id="ovCap">—</div><div id="ovCapChange"></div></div>
+            <div class="ov-tile"><div class="ov-lbl">Объём за 24 ч</div><div class="ov-num" id="ovVolume">—</div></div>
           </div>
         </div>
-      </div>
+      </section>
+      <section class="ov-card">
+        <h2>Лидеры за 24 ч</h2>
+        <div class="ov-movers">
+          <div><div class="ov-lbl">Рост</div><div id="ovGainers"></div></div>
+          <div><div class="ov-lbl">Падение</div><div id="ovLosers"></div></div>
+        </div>
+      </section>
+      <section class="ov-card">
+        <h2>Мой портфель</h2>
+        <div id="statsHome"></div>
+      </section>
+      <section class="ov-card">
+        <h2>Лента событий</h2>
+        <div id="activityFeed" class="feed"></div>
+      </section>
+    </div>
 
-      <!-- Leaderboard -->
-      <div class="card">
-        <h2>🏆 Рейтинг игроков</h2>
-        <div id="leaderBody" class="leader-list"></div>
-      </div>
+    <div id="marketNav" class="market-nav"></div>
 
-    </div><!-- /trading-top-grid -->
+    <table class="asset-list-table">
+      <colgroup>
+        <col class="c-star"><col class="c-name"><col class="c-price"><col class="c-h1"><col class="c-h24">
+        <col class="c-cap"><col class="c-vol"><col class="c-hold"><col class="c-spark"><col class="c-buy">
+      </colgroup>
+      <thead><tr>
+        <th class="c-star"></th>
+        <th class="c-name sortable" onclick="setAssetSort('name')">Актив <span class="sort-arrow" data-key="name"></span></th>
+        <th class="c-price sortable" onclick="setAssetSort('price')">Цена <span class="sort-arrow" data-key="price"></span></th>
+        <th class="c-h1 sortable" onclick="setAssetSort('change1h')">1 ч <span class="sort-arrow" data-key="change1h"></span></th>
+        <th class="c-h24 sortable" onclick="setAssetSort('change24h')">24 ч <span class="sort-arrow" data-key="change24h"></span></th>
+        <th class="c-cap sortable" onclick="setAssetSort('marketCap')">Капитализация <span class="sort-arrow" data-key="marketCap"></span></th>
+        <th class="c-vol sortable" onclick="setAssetSort('volume')">Объём 24 ч <span class="sort-arrow" data-key="volume"></span></th>
+        <th class="c-hold sortable" onclick="setAssetSort('holders')" title="Сколько игроков и ботов владеют активом">Держатели <span class="sort-arrow" data-key="holders"></span></th>
+        <th class="c-spark">График 24 ч</th>
+        <th class="c-buy"></th>
+      </tr></thead>
+      <tbody id="assetListBody"></tbody>
+    </table>
 
-    <!-- Main grid: 2 columns -->
-    <div class="g2 section-gap">
-
-      <!-- Col 1: Portfolio + Orders -->
+    <div class="home-bottom">
       <div class="col-stack">
-
-        <!-- Portfolio -->
         <div class="card">
-          <h2>💼 Портфель</h2>
+          <h2>Портфель</h2>
           <table class="responsive-table">
             <thead><tr><th>Актив</th><th>Кол-во</th><th>Цена</th><th>Стоимость</th></tr></thead>
             <tbody id="portfolioBody"></tbody>
           </table>
         </div>
-
-        <!-- Open orders (read-only overview, placement moved to asset page) -->
+        <!-- Только обзор: выставляются ордера на странице актива -->
         <div class="card">
-          <h2>🎯 Мои ордера <span id="ordersCount" class="lbl-inline"></span></h2>
+          <h2>Мои ордера <span id="ordersCount" class="lbl-inline"></span></h2>
           <div id="ordersLocked" class="orders-locked"></div>
           <table class="orders-table responsive-table">
             <thead><tr><th>Актив</th><th>Тип</th><th>Цена</th><th>Исполнено</th><th></th></tr></thead>
             <tbody id="ordersBody"></tbody>
           </table>
         </div>
-
       </div>
-
-      <!-- Col 2: Feed -->
-      <div class="col-stack">
-
-        <!-- Feed -->
-        <div class="card">
-          <h2>📡 Лента событий</h2>
-          <div id="activityFeed" class="feed"></div>
-        </div>
-
+      <div class="card">
+        <h2>Рейтинг игроков</h2>
+        <div id="leaderBody" class="leader-list"></div>
       </div>
-
-    </div><!-- /g2 -->
+    </div>
 
   </div><!-- /homeView -->
+
+  <!-- Быстрая покупка из списка активов -->
+  <dialog id="quickBuy" class="quick-buy">
+    <form id="quickBuyForm" class="compact-form">
+      <div class="qb-head">
+        <h2 id="quickBuyTitle"></h2>
+        <button type="button" class="qb-close" id="quickBuyClose" aria-label="Закрыть окно">✕</button>
+      </div>
+      <div class="muted" id="quickBuyPrice"></div>
+      <label class="fld">Сумма (USC)<input id="quickBuyUsd" type="number" step="any" min="0" placeholder="100"></label>
+      <div class="trade-presets">
+        <button type="button" class="trade-preset-btn" data-quick="100">100</button>
+        <button type="button" class="trade-preset-btn" data-quick="1000">1 000</button>
+        <button type="button" class="trade-preset-btn" data-quick="10000">10 000</button>
+        <button type="button" class="trade-preset-btn" data-quick="max">Max</button>
+      </div>
+      <div id="quickBuyHint" class="trade-hint"></div>
+      <div id="quickBuyError" class="err-msg"></div>
+      <button type="submit" class="btn btn-ok trade-btn-main" id="quickBuySubmit">Купить</button>
+    </form>
+  </dialog>
 
   <!-- BANK VIEW -->
   <div id="bankView" class="hidden section-gap">
@@ -445,7 +469,7 @@
       <div class="asset-stats-row" id="assetStatsRow">
         <div class="a-stat"><span class="a-stat-lbl">24ч макс.</span><span class="a-stat-val" id="assetHigh24">—</span></div>
         <div class="a-stat"><span class="a-stat-lbl">24ч мин.</span><span class="a-stat-val" id="assetLow24">—</span></div>
-        <div class="a-stat"><span class="a-stat-lbl">Объём</span><span class="a-stat-val" id="assetVolume">—</span></div>
+        <div class="a-stat"><span class="a-stat-lbl">24ч объём</span><span class="a-stat-val" id="assetVolume">—</span></div>
       </div>
       <div class="asset-header-right">
         <div id="assetPriceBig" class="asset-price-big"></div>
@@ -605,9 +629,7 @@
     </div>
   </div><!-- /profileView -->
 
-  </div><!-- /app-main -->
-
-</div><!-- /app-shell -->
+</div><!-- /app-main -->
 </div><!-- /appScreen -->
 
 <script src="/socket.io/socket.io.js"></script>

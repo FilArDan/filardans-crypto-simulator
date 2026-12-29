@@ -24,7 +24,7 @@ const {
 const { getMarketStats } = require('../game/marketStats');
 const { allSparklines, getCandles } = require('../game/marketHistory');
 const amm = require('../game/amm');
-const { quoteTrade, impactFactor } = require('../game/pricing');
+const { quoteTrade, impactFactor, clipToBalance } = require('../game/pricing');
 const { withMoneyLock } = require('../game/lock');
 const registration = require('../game/registration');
 const founding = require('../game/founding');
@@ -264,7 +264,7 @@ router.get('/state', auth, async (req, res) => {
 router.post('/trade', auth, async (req, res) => {
   try {
     const { coin, action } = req.body;
-    const amount = parseFloat(req.body.amount);
+    let amount = parseFloat(req.body.amount);
     if (!Number.isFinite(amount) || amount <= 0)
       return res.json({ error: 'Неверное количество' });
 
@@ -279,6 +279,7 @@ router.post('/trade', auth, async (req, res) => {
     const priceDoc       = await db.prices.findOne({ coin });
     const wallet         = await db.wallets.findOne({ username: req.session.username });
     const exchangeWallet = await db.wallets.findOne({ username: reserveAccount });
+    if (action !== 'buy') amount = clipToBalance(amount, wallet[coin] || 0);
     const avgPrice       = quoteTrade(priceDoc, amount, action === 'buy' ? 'buy' : 'sell').avgPrice;
     const spread         = priceDoc.spread > 0 ? priceDoc.spread : DEFAULT_SPREAD;
     const io             = req.app.get('io');

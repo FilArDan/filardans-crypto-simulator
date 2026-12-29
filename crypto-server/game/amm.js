@@ -13,6 +13,7 @@
 
 const { db, getAllCoins } = require('../db');
 const { assertCanSell } = require('./companies');
+const { clipToBalance } = require('./pricing');
 
 const AMM_FEE = 0.003; // 0.3% — комиссия остаётся в резервах пула, наращивая стоимость LP-долей
 
@@ -229,6 +230,7 @@ async function swap(username, ticker, action, amount) {
 
   if (action === 'sell') {
     // amount — сколько монеты продаём, получаем USC
+    amount = clipToBalance(amount, wallet[ticker] || 0);
     if ((wallet[ticker] || 0) < amount) throw new Error(`Недостаточно ${ticker}`);
     await assertCanSell(wallet, ticker, amount);
     const usdOut = swapOut(pool.reserveCoin, pool.reserveUsd, amount);

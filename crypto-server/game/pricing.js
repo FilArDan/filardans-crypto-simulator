@@ -59,4 +59,11 @@ function amountToPrice(doc, target, side) {
   return k > 0 ? distance / k : Infinity;
 }
 
-module.exports = { impactFactor, cleanPrice, quoteTrade, amountForBudget, amountForProceeds, amountToPrice };
+// Продажа «всего»: игрок видит округлённый остаток, и запрошенное количество
+// бывает чуть больше настоящего. Лишнее в пределах 0,1% — это округление,
+// продаём ровно остаток. Больше остатка функция не разрешает никогда.
+function clipToBalance(amount, have) {
+  return amount > have && amount <= have * 1.001 ? have : amount;
+}
+
+module.exports = { clipToBalance, impactFactor, cleanPrice, quoteTrade, amountForBudget, amountForProceeds, amountToPrice };

@@ -17,7 +17,7 @@
  * по контрактам, оставшиеся от сорванной поставки и произведённые (production.js).
  */
 const { db, EXCHANGE_USERNAME, DEFAULT_SPREAD } = require('../db');
-const { quoteTrade } = require('./pricing');
+const { quoteTrade, clipToBalance } = require('./pricing');
 
 const TRADE_FEE    = 0.004;           // как у игроков, см. routes/game.js
 const HOUR_MS      = 3_600_000;
@@ -255,8 +255,8 @@ async function announce(io, contract, note) {
 async function sellStock(username, ticker, rawCoin, rawAmount) {
   const company = await findOwnCompany(username, ticker);
   const coin   = cleanTicker(rawCoin);
-  const amount = Number(rawAmount);
   const have   = Object.hasOwn(company.held || {}, coin) ? company.held[coin] : 0;
+  const amount = clipToBalance(Number(rawAmount), have);
   if (!(amount > 0) || !Number.isFinite(amount)) throw new Error('Неверное количество');
   if (amount > have + AMOUNT_EPS) throw new Error(`На складе только ${have} ${coin}`);
   return sellToExchange(company, coin, have - amount < AMOUNT_EPS ? have : amount);

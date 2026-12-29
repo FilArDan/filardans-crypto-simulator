@@ -14,7 +14,7 @@
  */
 const { db, getAllCoins, DEFAULT_SPREAD } = require('../db');
 const { shareTradeFee, assertCanSell } = require('./companies');
-const { impactFactor, cleanPrice, quoteTrade, amountForProceeds, amountToPrice } = require('./pricing');
+const { impactFactor, cleanPrice, quoteTrade, amountForProceeds, amountToPrice, clipToBalance } = require('./pricing');
 
 const TRADE_FEE       = 0.004;   // 0.4% комиссия (синхронизировано с routes/game.js)
 const MAX_OPEN_ORDERS = 20;      // максимум активных ордеров на игрока
@@ -283,7 +283,7 @@ async function placeOrder({ username, coin, side, price, amount }, io) {
   if (!access.ok) return { error: access.reason };
 
   const limitPrice = parseFloat(price);
-  const qty        = parseFloat(amount);
+  let   qty        = parseFloat(amount);
   if (!Number.isFinite(limitPrice) || limitPrice <= 0) return { error: 'Неверная цена' };
   if (!Number.isFinite(qty) || qty <= 0)               return { error: 'Неверный объём' };
 
@@ -293,6 +293,7 @@ async function placeOrder({ username, coin, side, price, amount }, io) {
 
   const wallet = await db.wallets.findOne({ username });
   if (!wallet) return { error: 'Кошелёк не найден' };
+  if (side === 'sell') qty = clipToBalance(qty, wallet[coin] || 0);
 
   const doc = {
     username, coin, side,

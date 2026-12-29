@@ -1654,7 +1654,7 @@ document.getElementById('stockBody').addEventListener('click', e => {
 function stockAmount() {
   const { side, coin, share } = stockDeal, c = openedCompany();
   if (!share) return parseFloat(stockInput.value) || 0;
-  if (side === 'sell') return (c.held[coin] || 0) * share / 100;
+  if (side === 'sell') return (c.held[coin] || 0) * (share / 100);
   return (Object.fromEntries(plantPlan(c.plant).inputs)[coin] || 0) * share;
 }
 
@@ -2127,7 +2127,7 @@ function tradePlan() {
   if (pct) {
     // Доля считается заново перед каждой сделкой: цена и кошелёк меняются.
     // По рынку нельзя купить больше, чем есть у биржи.
-    qty = buy ? qtyOf((lastWallet?.usd || 0) * pct / 100) : (lastWallet?.[coin] || 0) * pct / 100;
+    qty = buy ? qtyOf((lastWallet?.usd || 0) * pct / 100) : (lastWallet?.[coin] || 0) * (pct / 100); // скобки важны: x * 100 / 100 бывает больше x
     if (buy && !limit) qty = Math.min(qty, marketStats[coin]?.exchangeReserve ?? Infinity);
   } else {
     const value = parseFloat(tradeInput.value);

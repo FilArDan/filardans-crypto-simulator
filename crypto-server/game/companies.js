@@ -12,6 +12,7 @@
  * ручная правка кассы ГМом. Награды и залоги по контрактам — game/contracts.js.
  */
 const { db, getAllCoins, clearHoldings, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
+const { postEvent } = require('./events');
 
 const DIVIDEND_RATE       = 0.01;       // доля кассы, которая уходит на дивиденды за раз
 const HOUR_MS             = 3_600_000;
@@ -309,12 +310,7 @@ async function processCompanies(io) {
     if (!(paid > 0)) continue;
     await db.companies.update({ ticker: company.ticker }, { $inc: { cash: -paid } });
 
-    const ev = {
-      ts: now,
-      text: `${company.name} (${company.ticker}) выплатила дивиденды: $${paid.toFixed(2)}, по $${perShare.toFixed(4)} на акцию`,
-    };
-    await db.events.insert(ev);
-    if (io) io.emit('newEvent', ev);
+    await postEvent(io, `${company.name} (${company.ticker}) выплатила дивиденды: $${paid.toFixed(2)}, по $${perShare.toFixed(4)} на акцию`);
   }
 }
 

@@ -27,6 +27,8 @@ const amm = require('../game/amm');
 const { quoteTrade, impactFactor, clipToBalance } = require('../game/pricing');
 const { swingOf, levelOf, MAX_SWING } = require('../game/levels');
 const { withMoneyLock } = require('../game/lock');
+const { postEvent, postAdminEvent, notify, notifyOwners } = require('../game/events');
+const alerts = require('../game/alerts');
 const registration = require('../game/registration');
 const founding = require('../game/founding');
 
@@ -197,8 +199,11 @@ router.get('/state', auth, async (req, res) => {
     const priceImpacts = await getPriceImpacts();
     const wallet     = await db.wallets.findOne({ username: req.session.username });
     const loans      = await db.loans.find({ username: req.session.username, paid: { $ne: true } });
-    // Отметки о тиках идут каждые несколько секунд и вытеснили бы всё остальное
-    const events     = await db.events.find({ text: { $ne: 'Торговый цикл завершён 📈' } }).sort({ ts: -1 }).limit(25);
+    // Отметки о тиках остались в базе от прошлых версий и вытеснили бы всё остальное
+    const events     = await db.events.find({
+      text: { $ne: 'Торговый цикл завершён 📈' },
+      ...(req.session.role === 'admin' ? {} : { admin: { $ne: true } }),
+    }).sort({ ts: -1 }).limit(25);
     const allWallets = await db.wallets.find({ username: { $ne: 'admin' } });
     const allCoins   = await getAllCoins();
     const allUsers   = await db.users.find({});
@@ -299,9 +304,7 @@ router.post('/trade', auth, async (req, res) => {
       const updatedPrices = await getAllPrices();
       const updated       = await db.wallets.findOne({ username: req.session.username });
       const txt = `${req.session.username} купил ${Number(amount.toPrecision(6))} ${coin} за $${cost.toFixed(2)} (ask: $${askPrice.toFixed(4)}, комиссия: $${feeAmount.toFixed(2)})`;
-      const ev  = { ts: Date.now(), text: txt };
-      await db.events.insert(ev);
-      io.emit('newEvent', ev);
+      await postEvent(io, txt);
       io.emit('walletUpdate', { username: req.session.username, wallet: updated });
       io.emit('priceUpdate', updatedPrices);
       await emitBankUpdate(io);
@@ -332,9 +335,7 @@ router.post('/trade', auth, async (req, res) => {
       const updatedPrices = await getAllPrices();
       const updated       = await db.wallets.findOne({ username: req.session.username });
       const txt = `${req.session.username} продал ${Number(amount.toPrecision(6))} ${coin} за $${proceeds.toFixed(2)} (bid: $${bidPrice.toFixed(4)}, комиссия: $${feeAmount.toFixed(2)})`;
-      const ev  = { ts: Date.now(), text: txt };
-      await db.events.insert(ev);
-      io.emit('newEvent', ev);
+      await postEvent(io, txt);
       io.emit('walletUpdate', { username: req.session.username, wallet: updated });
       io.emit('priceUpdate', updatedPrices);
       await emitBankUpdate(io);
@@ -408,9 +409,11 @@ router.post('/transfer', auth, async (req, res) => {
     }
 
     const io = req.app.get('io');
-    const ev = { ts: Date.now(), text: `${req.session.username} перевёл $${numAmount} → ${to}${toBot ? ' (бот)' : ''}` };
-    await db.events.insert(ev);
-    io.emit('newEvent', ev);
+    await postEvent(io, `${req.session.username} перевёл $${numAmount} → ${to}${toBot ? ' (бот)' : ''}`);
+    if (toUser) {
+      await notify(io, to, `Перевод от ${req.session.username}: $${numAmount.toFixed(2)}`, '#/bank');
+      io.emit('walletUpdate', { username: to, wallet: await db.wallets.findOne({ username: to }) });
+    }
     await emitPlayersUpdate(io);
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -459,9 +462,9 @@ router.post('/loan', auth, async (req, res) => {
     await db.wallets.update({ username: EXCHANGE_USERNAME },    { $inc: { usd: -payout } });
     const updated = await db.wallets.findOne({ username: req.session.username });
     const io = req.app.get('io');
-    const ev = { ts: Date.now(), text: `${req.session.username} взял кредит $${num.toFixed(2)} (на руки $${payout.toFixed(2)}, комиссия $${originationFee.toFixed(2)}, ставка ${(((1 + rate) ** (3600000 / req.app.get('getTickSpeed')()) - 1) * 100).toFixed(2)}%/час)` };
-    await db.events.insert(ev);
-    io.emit('newEvent', ev);
+    const terms = `(на руки $${payout.toFixed(2)}, комиссия $${originationFee.toFixed(2)}, ставка ${(((1 + rate) ** (3600000 / req.app.get('getTickSpeed')()) - 1) * 100).toFixed(2)}%/час)`;
+    await postEvent(io, `${req.session.username} взял кредит $${num.toFixed(2)} ${terms}`);
+    await notify(io, req.session.username, `Взят кредит $${num.toFixed(2)} ${terms}`, '#/bank');
     await emitBankUpdate(io);
     res.json({ wallet: updated, rate, due: num });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -487,9 +490,9 @@ router.post('/repay', auth, async (req, res) => {
     }
     const updated = await db.wallets.findOne({ username: req.session.username });
     const io = req.app.get('io');
-    const ev = { ts: Date.now(), text: `${req.session.username} погасил $${wantPay.toFixed(2)} (остаток: $${Math.max(0, remaining).toFixed(2)})` };
-    await db.events.insert(ev);
-    io.emit('newEvent', ev);
+    await postEvent(io, `${req.session.username} погасил $${wantPay.toFixed(2)} (остаток: $${Math.max(0, remaining).toFixed(2)})`);
+    await notify(io, req.session.username, remaining < 0.01 ? `Кредит погашен полностью: $${wantPay.toFixed(2)}`
+      : `Погашено $${wantPay.toFixed(2)} кредита, остаток долга $${remaining.toFixed(2)}`, '#/bank');
     await emitBankUpdate(io);
     res.json({ wallet: updated, remaining: Math.max(0, remaining) });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -557,10 +560,8 @@ router.post('/admin/currency/params', auth, adminOnly, async (req, res) => {
     };
     await db.currencies.update({ nation }, { $set: { nation, ...patch } }, { upsert: true });
 
-    const ev = { ts: Date.now(), text: `Админ установил валюту игрока ${nation}: ${patch.name} (${patch.code}), курс 1 ${patch.code} = USC ${patch.rate}` };
-    await db.events.insert(ev);
     const io = req.app.get('io');
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ установил валюту игрока ${nation}: ${patch.name} (${patch.code}), курс 1 ${patch.code} = USC ${patch.rate}`);
     io.emit('currencyUpdate', { nation, currency: patch });
     res.json({ ok: true, currency: patch });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -580,12 +581,7 @@ router.post('/admin/bank/balance', auth, adminOnly, async (req, res) => {
     await db.wallets.update({ username: EXCHANGE_USERNAME }, { $set: { usd: newUsd } });
 
     const io = req.app.get('io');
-    const ev = {
-      ts: Date.now(),
-      text: `Админ ${delta > 0 ? 'пополнил' : 'уменьшил'} баланс биржи на $${Math.abs(delta).toFixed(2)} (новый баланс: $${newUsd.toFixed(2)})`,
-    };
-    await db.events.insert(ev);
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ ${delta > 0 ? 'пополнил' : 'уменьшил'} баланс биржи на $${Math.abs(delta).toFixed(2)} (новый баланс: $${newUsd.toFixed(2)})`);
     await emitBankUpdate(io);
     res.json({ ok: true, usd: newUsd });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -614,10 +610,8 @@ router.post('/admin/player/wallet', auth, adminOnly, async (req, res) => {
     }
     if (Object.keys(set).length) {
       await db.wallets.update({ username }, { $set: set });
-      const ev = { ts: Date.now(), text: `Админ изменил активы игрока ${username}` };
-      await db.events.insert(ev);
       const io = req.app.get('io');
-      io.emit('newEvent', ev);
+      await postAdminEvent(io, `Админ изменил активы игрока ${username}`);
     }
 
     const updated = await db.wallets.findOne({ username });
@@ -644,9 +638,7 @@ router.post('/admin/player/create', auth, adminOnly, async (req, res) => {
     for (const coin of await getAllCoins()) walletDoc[coin] = 0;
     await db.wallets.insert(walletDoc);
 
-    const ev = { ts: Date.now(), text: `Админ создал игрока: ${username}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ создал игрока: ${username}`);
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -661,9 +653,7 @@ router.post('/admin/player/password', auth, adminOnly, async (req, res) => {
 
     const hash = bcrypt.hashSync(password, 10);
     await db.users.update({ username }, { $set: { passwordHash: hash } });
-    const ev = { ts: Date.now(), text: `Админ сменил пароль игроку: ${username}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ сменил пароль игроку: ${username}`);
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -694,10 +684,8 @@ router.delete('/admin/player/:username', auth, adminOnly, async (req, res) => {
     await db.users.remove({ username }, {});
     await db.wallets.remove({ username }, {});
     await db.loans.remove({ username }, { multi: true });
-    await db.companyApplications.remove({ username }, { multi: true });
-    const ev = { ts: Date.now(), text: `Админ удалил аккаунт: ${username}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    for (const name of ['companyApplications', 'notifications', 'priceAlerts']) await db[name].remove({ username }, { multi: true });
+    await postAdminEvent(req.app.get('io'), `Админ удалил аккаунт: ${username}`);
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -727,10 +715,8 @@ router.post('/admin/loan/repay', auth, adminOnly, async (req, res) => {
     if (remaining < 0.01) await db.loans.update({ _id: loan._id }, { $set: { due: 0, paid: true } });
     else                  await db.loans.update({ _id: loan._id }, { $set: { due: remaining } });
 
-    const ev = { ts: Date.now(), text: `Админ погасил $${wantPay.toFixed(2)} долга за ${username} (остаток: $${remaining.toFixed(2)})` };
-    await db.events.insert(ev);
     const io = req.app.get('io');
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ погасил $${wantPay.toFixed(2)} долга за ${username} (остаток: $${remaining.toFixed(2)})`);
     await emitBankUpdate(io);
     res.json({ ok: true, remaining });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -744,9 +730,7 @@ router.post('/admin/loan/forgive', auth, adminOnly, async (req, res) => {
     if (!loan) return res.status(404).json({ error: 'Активный кредит не найден' });
 
     await db.loans.update({ _id: loan._id }, { $set: { due: 0, paid: true } });
-    const ev = { ts: Date.now(), text: `Админ списал долг ${username} ($${loan.due.toFixed(2)})` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ списал долг ${username} ($${loan.due.toFixed(2)})`);
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -790,9 +774,7 @@ router.get('/admin/pause-status', auth, adminOnly, (req, res) => {
 router.post('/admin/pause', auth, adminOnly, async (req, res) => {
   try {
     req.app.get('setPaused')(true);
-    const ev = { ts: Date.now(), text: '⏸️ Админ поставил игру на паузу' };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), '⏸️ Админ поставил игру на паузу');
     res.json({ ok: true, paused: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -800,9 +782,7 @@ router.post('/admin/pause', auth, adminOnly, async (req, res) => {
 router.post('/admin/resume', auth, adminOnly, async (req, res) => {
   try {
     req.app.get('setPaused')(false);
-    const ev = { ts: Date.now(), text: '▶️ Админ возобновил игру' };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), '▶️ Админ возобновил игру');
     res.json({ ok: true, paused: false });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -814,9 +794,7 @@ router.post('/admin/bot/preset', auth, adminOnly, async (req, res) => {
     if (!name) return res.json({ error: 'Укажи имя бота' });
     const updated = await updateBotPreset(name, type);
     const PRESET_LABELS = { bull: '🐂 Агрессор', fox: '🦊 Осторожный', croc: '🐊 Накопитель' };
-    const ev = { ts: Date.now(), text: `Админ изменил пресет бота ${name}: ${PRESET_LABELS[type] || type}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ изменил пресет бота ${name}: ${PRESET_LABELS[type] || type}`);
     res.json({ ok: true, bot: updated });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -826,9 +804,7 @@ router.post('/admin/bot/cash', auth, adminOnly, async (req, res) => {
     const { name, usd } = req.body;
     if (!name) return res.json({ error: 'Укажи имя бота' });
     const updated = await setBotCash(name, usd);
-    const ev = { ts: Date.now(), text: `Админ установил баланс бота ${name}: $${parseFloat(usd).toFixed(2)}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ установил баланс бота ${name}: $${parseFloat(usd).toFixed(2)}`);
     res.json({ ok: true, bot: updated });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -838,9 +814,7 @@ router.post('/admin/bot/holdings', auth, adminOnly, async (req, res) => {
     const { name, held } = req.body;
     if (!name) return res.status(400).json({ error: 'Укажи имя бота' });
     const updated = await setBotHoldings(name, held || {});
-    const ev = { ts: Date.now(), text: `Админ изменил активы бота ${name}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ изменил активы бота ${name}`);
     res.json({ ok: true, bot: updated });
   } catch(e) { res.status(400).json({ error: e.message }); }
 });
@@ -850,9 +824,7 @@ router.post('/admin/bot/create', auth, adminOnly, async (req, res) => {
     const { name, type, usd } = req.body;
     const bot = await createBot({ name, type, usd });
     const PRESET_LABELS = { bull: '🐂 Агрессор', fox: '🦊 Осторожный', croc: '🐊 Накопитель' };
-    const ev = { ts: Date.now(), text: `Админ создал бота: ${name} (${PRESET_LABELS[type] || type})` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ создал бота: ${name} (${PRESET_LABELS[type] || type})`);
     res.json({ ok: true, bot });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -861,9 +833,7 @@ router.delete('/admin/bot/:name', auth, adminOnly, async (req, res) => {
   try {
     const name = decodeURIComponent(req.params.name);
     await deleteBot(name);
-    const ev = { ts: Date.now(), text: `Админ удалил бота: ${name}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ удалил бота: ${name}`);
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -950,10 +920,8 @@ router.post('/admin/coin/params', auth, adminOnly, async (req, res) => {
     if (patch.liquidity != null) parts.push(`ликвидность=×${patch.liquidity}`);
     if (patch.swing     != null) parts.push(`размах уровня=${(patch.swing*100).toFixed(0)}%`);
     if (patch.basePrice != null) parts.push(`базовая цена=$${patch.basePrice}`);
-    const ev = { ts: Date.now(), text: `Админ изменил параметры ${coin}${parts.length ? `: ${parts.join(', ')}` : ''}` };
-    await db.events.insert(ev);
     const io = req.app.get('io');
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ изменил параметры ${coin}${parts.length ? `: ${parts.join(', ')}` : ''}`);
     io.emit('priceUpdate', updatedPrices);
     res.json({ ok: true, prices: updatedPrices });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -979,10 +947,8 @@ router.post('/admin/coin/release-vault', auth, adminOnly, async (req, res) => {
     await db.prices.update({ coin }, { $inc: { vaultRemaining: -amount } });
     await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: amount } });
 
-    const ev = { ts: Date.now(), text: `Админ выпустил из хранилища на биржу: ${amount.toLocaleString('ru')} ${coin}` };
-    await db.events.insert(ev);
     const io = req.app.get('io');
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ выпустил из хранилища на биржу: ${amount.toLocaleString('ru')} ${coin}`);
     res.json({ ok: true, vaultRemaining: vaultRemaining - amount });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -1009,10 +975,8 @@ router.post('/admin/coin/recall-vault', auth, adminOnly, async (req, res) => {
     await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: -amount } });
     await db.prices.update({ coin }, { $inc: { vaultRemaining: amount } });
 
-    const ev = { ts: Date.now(), text: `Админ отозвал с биржи в хранилище: ${amount.toLocaleString('ru')} ${coin}` };
-    await db.events.insert(ev);
     const io = req.app.get('io');
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ отозвал с биржи в хранилище: ${amount.toLocaleString('ru')} ${coin}`);
     res.json({ ok: true, vaultRemaining: (doc.vaultRemaining || 0) + amount });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -1055,10 +1019,8 @@ router.post('/admin/coin/create', auth, adminOnly, async (req, res) => {
 
     const allCoinsNew   = await getAllCoins();
     const updatedPrices = await getAllPrices();
-    const ev = { ts: Date.now(), text: `Админ создал монету: ${ticker} (${coinName}), цена $${startPrice}` };
-    await db.events.insert(ev);
     const io = req.app.get('io');
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ создал монету: ${ticker} (${coinName}), цена $${startPrice}`);
     io.emit('priceUpdate', updatedPrices);
     io.emit('coinsUpdated', { coins: allCoinsNew });
     res.json({ ok: true, ticker, coins: allCoinsNew, prices: updatedPrices });
@@ -1077,6 +1039,7 @@ async function buybackAndRemoveAsset(ticker, io, fundingAccount = EXCHANGE_USERN
   // Снимаем лимитные ордера по монете — резервы возвращаются игрокам до выкупа
   await cancelOrdersForCoin(ticker, io);
   await contracts.releaseCoin(ticker, curPrice, io);
+  await alerts.releaseCoin(ticker, io);
   const wallets = await db.wallets.find({ username: { $ne: fundingAccount } });
   for (const w of wallets) {
     const holding = w[ticker] || 0;
@@ -1112,9 +1075,7 @@ router.delete('/admin/coin/:ticker', auth, adminOnly, async (req, res) => {
     if (!removed) return res.status(404).json({ error: 'Монета не найдена' });
     const allCoinsNew   = await getAllCoins();
     const updatedPrices = await getAllPrices();
-    const ev = { ts: Date.now(), text: `Админ удалил монету: ${ticker}` };
-    await db.events.insert(ev);
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ удалил монету: ${ticker}`);
     io.emit('priceUpdate', updatedPrices);
     io.emit('coinsUpdated', { coins: allCoinsNew });
     res.json({ ok: true, coins: allCoinsNew });
@@ -1134,10 +1095,8 @@ router.post('/admin/company/create', auth, adminOnly, async (req, res) => {
     const company = await createCompany(req.body);
     const allCoinsNew   = await getAllCoins();
     const updatedPrices = await getAllPrices();
-    const ev = { ts: Date.now(), text: `Админ основал компанию: ${company.name} (${company.ticker}), владелец — ${company.ownerNation}` };
-    await db.events.insert(ev);
     const io = req.app.get('io');
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ основал компанию: ${company.name} (${company.ticker}), владелец — ${company.ownerNation}`);
     io.emit('priceUpdate', updatedPrices);
     io.emit('coinsUpdated', { coins: allCoinsNew });
     await emitPlayersUpdate(io);
@@ -1155,14 +1114,9 @@ router.post('/admin/company/params', auth, adminOnly, async (req, res) => {
       const { canTrade } = require('../game/unions');
       await cancelOrdersForCoin(company.ticker, io, async o => o.side === 'sell' || (await canTrade(o.username, company.ticker)).ok);
     }
-    const ev = {
-      ts: Date.now(),
-      text: visibility === 'public'  ? `Админ открыл акции ${company.ticker} для всех`
+    await postAdminEvent(io, visibility === 'public'  ? `Админ открыл акции ${company.ticker} для всех`
           : visibility === 'private' ? `Админ закрыл акции ${company.ticker} для новых покупателей`
-          : `Админ изменил параметры компании ${company.ticker}`,
-    };
-    await db.events.insert(ev);
-    io.emit('newEvent', ev);
+          : `Админ изменил параметры компании ${company.ticker}`);
     if (visibility != null) io.emit('coinsUpdated', { coins: await getAllCoins() });
     res.json({ ok: true, company });
   } catch(e) { res.status(400).json({ error: e.message }); }
@@ -1172,12 +1126,7 @@ router.post('/admin/company/cash', auth, adminOnly, async (req, res) => {
   try {
     const { ticker, delta } = req.body;
     const company = await adjustCompanyCash(ticker, delta);
-    const ev = {
-      ts: Date.now(),
-      text: `Админ ${delta > 0 ? 'внёс в кассу' : 'изъял из кассы'} ${company.ticker} $${Math.abs(delta).toFixed(2)}`,
-    };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ ${delta > 0 ? 'внёс в кассу' : 'изъял из кассы'} ${company.ticker} $${Math.abs(delta).toFixed(2)}`);
     res.json({ ok: true, cash: company.cash });
   } catch(e) { res.status(400).json({ error: e.message }); }
 });
@@ -1192,11 +1141,10 @@ router.delete('/admin/company/:ticker', auth, adminOnly, async (req, res) => {
     if (await amm.getPool(ticker)) await amm.deletePool(ticker, { force: true });
     await contracts.releaseCompany(ticker, io); // залоги, награды и склад — в кассу до её раздела
     const shared = await closeCompany(ticker, io);
+    await alerts.releaseCoin(ticker, io);
     const allCoinsNew   = await getAllCoins();
     const updatedPrices = await getAllPrices();
-    const ev = { ts: Date.now(), text: `Админ ликвидировал компанию: ${ticker}${shared > 0 ? `, касса $${shared.toFixed(2)} разделена между держателями` : ''}` };
-    await db.events.insert(ev);
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ ликвидировал компанию: ${ticker}${shared > 0 ? `, касса $${shared.toFixed(2)} разделена между держателями` : ''}`);
     io.emit('priceUpdate', updatedPrices);
     io.emit('coinsUpdated', { coins: allCoinsNew });
     await emitPlayersUpdate(io);
@@ -1217,9 +1165,7 @@ router.post('/company/deposit', auth, async (req, res) => {
     const amount  = Number(req.body.amount);
     const company = await depositToCompany(username, req.body.ticker, amount);
     const io = req.app.get('io');
-    const ev = { ts: Date.now(), text: `${username} внёс $${amount.toFixed(2)} в кассу ${company.name} (${company.ticker})` };
-    await db.events.insert(ev);
-    io.emit('newEvent', ev);
+    await postEvent(io, `${username} внёс $${amount.toFixed(2)} в кассу ${company.name} (${company.ticker})`);
     await emitPlayersUpdate(io);
     res.json({ ok: true, cash: company.cash });
   } catch(e) { res.status(400).json({ error: e.message }); }
@@ -1227,15 +1173,13 @@ router.post('/company/deposit', auth, async (req, res) => {
 
 // ── КОНТРАКТЫ (game/contracts.js) ─────────────────────────────────────────────
 // action выполняет операцию и возвращает строку для ленты (или ничего)
-function contractRoute(action, icon = '📜') {
+function contractRoute(action, icon = '📜', post = postEvent) {
   return async (req, res) => {
     try {
       const io   = req.app.get('io');
       const text = await action(req, io);
       if (text) {
-        const ev = { ts: Date.now(), text: `${icon} ${text}` };
-        await db.events.insert(ev);
-        io.emit('newEvent', ev);
+        await post(io, `${icon} ${text}`);
       }
       io.emit('contractsUpdate');
       await emitBankUpdate(io);
@@ -1269,9 +1213,11 @@ router.post('/admin/contract/resolve', auth, adminOnly, contractRoute(async (req
 router.post('/contract/create', auth, contractRoute(async req =>
   createdText(await contracts.createContract(req.body, req.session.username))));
 
-router.post('/contract/take', auth, contractRoute(async req => {
+router.post('/contract/take', auth, contractRoute(async (req, io) => {
   const c = await contracts.takeContract(req.session.username, req.body.id, req.body.ticker);
-  return `${c.executor} взяла контракт «${c.title}»`;
+  const text = `${c.executor} взяла контракт «${c.title}»`;
+  await notifyOwners(io, [c.customer], `📜 ${text}`, '#/companies/contracts');
+  return text;
 }));
 
 router.post('/contract/supply', auth, contractRoute(async (req, io) => {
@@ -1310,9 +1256,13 @@ router.get('/admin/founding', auth, adminOnly, async (req, res) => {
   catch(e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/admin/founding/settings', auth, adminOnly, contractRoute(async req => { await founding.setSettings(req.body); }));
-router.post('/admin/founding/reject',   auth, adminOnly, contractRoute(async req => { await founding.reject(req.body.id, req.body.reason); }));
+router.post('/admin/founding/reject',   auth, adminOnly, contractRoute(async (req, io) => {
+  const a = await founding.reject(req.body.id, req.body.reason);
+  await notify(io, a.username, `🏢 Заявка на компанию «${a.name}» отклонена${a.reason ? `: ${a.reason}` : ''}`, '#/companies');
+}));
 router.post('/admin/founding/approve',  auth, adminOnly, contractRoute(async (req, io) => {
   const a = await founding.approve(req.body.id);
+  await notify(io, a.username, `🏢 Заявка на компанию «${a.name}» одобрена`, `#/company/${a.ticker}`);
   io.emit('priceUpdate', await getAllPrices());
   io.emit('coinsUpdated', { coins: await getAllCoins() });
   await emitPlayersUpdate(io);
@@ -1333,18 +1283,18 @@ router.post('/admin/resource/save', auth, adminOnly, contractRoute(async (req, i
   if (!created) return `Админ изменил производство ${ticker}`;
   io.emit('priceUpdate', await getAllPrices());
   return `На рынке новый ресурс: ${name} (${ticker})`;
-}, '🏭'));
+}, '🏭', postAdminEvent));
 
 router.post('/admin/resource/expand', auth, adminOnly, contractRoute(async (req, io) => {
   const { ticker, amount } = await production.expandVault(req.body.ticker, req.body.amount);
   io.emit('coinsUpdated', { coins: await getAllCoins() }); // сделки теперь двигают цену слабее
   return `Админ расширил хранилище ${ticker} на ${Number(amount.toFixed(4))}`;
-}, '🏭'));
+}, '🏭', postAdminEvent));
 
 router.post('/admin/company/resource', auth, adminOnly, contractRoute(async req => {
   const c = await production.assignResource(req.body.ticker, req.body.resource);
   return c.resource ? `${c.name} (${c.ticker}) теперь может производить ${c.resource}` : `${c.name} (${c.ticker}) больше ничего не производит`;
-}, '🏭'));
+}, '🏭', postAdminEvent));
 
 router.post('/company/build', auth, contractRoute(async req => {
   const { company, level } = await production.buildLevel(req.session.username, req.body.ticker);
@@ -1367,15 +1317,10 @@ router.post('/admin/company/listing', auth, adminOnly, async (req, res) => {
     const company = remove
       ? await removeCompanyUnionListing(ticker, unionCode)
       : await addCompanyUnionListing(ticker, unionCode);
-    const ev = {
-      ts: Date.now(),
-      text: remove
-        ? `Админ снял компанию ${ticker} с биржи союза ${unionCode}`
-        : `Админ вынес компанию ${ticker} на биржу союза ${unionCode}`,
-    };
-    await db.events.insert(ev);
     const io = req.app.get('io');
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, remove
+        ? `Админ снял компанию ${ticker} с биржи союза ${unionCode}`
+        : `Админ вынес компанию ${ticker} на биржу союза ${unionCode}`);
     await emitPlayersUpdate(io);
     res.json({ ok: true, company });
   } catch(e) { res.status(400).json({ error: e.message }); }
@@ -1391,9 +1336,7 @@ router.get('/admin/unions', auth, adminOnly, async (req, res) => {
 router.post('/admin/union/create', auth, adminOnly, async (req, res) => {
   try {
     const union = await createUnion(req.body);
-    const ev = { ts: Date.now(), text: `Админ создал союз: ${union.name} (${union.code}), участники: ${union.members.join(', ')}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ создал союз: ${union.name} (${union.code}), участники: ${union.members.join(', ')}`);
     res.json({ ok: true, union });
   } catch(e) { res.status(400).json({ error: e.message }); }
 });
@@ -1402,12 +1345,7 @@ router.post('/admin/union/member', auth, adminOnly, async (req, res) => {
   try {
     const { code, username, action } = req.body;
     const union = action === 'remove' ? await removeMember(code, username) : await addMember(code, username);
-    const ev = {
-      ts: Date.now(),
-      text: `Админ ${action === 'remove' ? 'исключил' : 'добавил'} ${username} ${action === 'remove' ? 'из' : 'в'} союз ${code}`,
-    };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ ${action === 'remove' ? 'исключил' : 'добавил'} ${username} ${action === 'remove' ? 'из' : 'в'} союз ${code}`);
     res.json({ ok: true, union });
   } catch(e) { res.status(400).json({ error: e.message }); }
 });
@@ -1416,12 +1354,7 @@ router.post('/admin/union/bot-member', auth, adminOnly, async (req, res) => {
   try {
     const { code, botName, action } = req.body;
     const union = action === 'remove' ? await removeBotMember(code, botName) : await addBotMember(code, botName);
-    const ev = {
-      ts: Date.now(),
-      text: `Админ ${action === 'remove' ? 'исключил' : 'добавил'} бота ${botName} ${action === 'remove' ? 'из' : 'в'} союз ${code}`,
-    };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ ${action === 'remove' ? 'исключил' : 'добавил'} бота ${botName} ${action === 'remove' ? 'из' : 'в'} союз ${code}`);
     res.json({ ok: true, union });
   } catch(e) { res.status(400).json({ error: e.message }); }
 });
@@ -1432,10 +1365,8 @@ router.delete('/admin/union/:code', auth, adminOnly, async (req, res) => {
     const union = await db.unions.findOne({ code });
     if (!union) return res.status(404).json({ error: 'Союз не найден' });
     await deleteUnion(code);
-    const ev = { ts: Date.now(), text: `Админ распустил союз: ${code}` };
-    await db.events.insert(ev);
     const io = req.app.get('io');
-    io.emit('newEvent', ev);
+    await postAdminEvent(io, `Админ распустил союз: ${code}`);
     await emitPlayersUpdate(io);
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -1458,9 +1389,7 @@ router.post('/admin/restriction', auth, adminOnly, async (req, res) => {
   try {
     const { username, ticker, reason } = req.body;
     const restriction = await banAsset(username, ticker, reason);
-    const ev = { ts: Date.now(), text: `Админ запретил ${username} торговать ${(ticker || '').toUpperCase()}${reason ? ` (${reason})` : ''}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ запретил ${username} торговать ${(ticker || '').toUpperCase()}${reason ? ` (${reason})` : ''}`);
     res.json({ ok: true, restriction });
   } catch(e) { res.status(400).json({ error: e.message }); }
 });
@@ -1488,14 +1417,12 @@ router.get('/admin/tick-speed', auth, adminOnly, (req, res) => {
   res.json({ ms: req.app.get('getTickSpeed')() });
 });
 
-router.post('/admin/set-tick-speed', auth, adminOnly, (req, res) => {
+router.post('/admin/set-tick-speed', auth, adminOnly, async (req, res) => {
   try {
     const ms = Math.max(500, Math.min(120000, parseInt(req.body.ms) || 25000));
     req.app.get('setTickSpeed')(ms);
     const label = ms < 1000 ? ms + 'мс' : (ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1) + 'с';
-    const ev = { ts: Date.now(), text: `Админ изменил скорость тика: ${label}` };
-    db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postAdminEvent(req.app.get('io'), `Админ изменил скорость тика: ${label}`);
     res.json({ ok: true, ms });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -1565,9 +1492,7 @@ router.post('/amm/swap', auth, async (req, res) => {
     const txt = action === 'buy'
       ? `${req.session.username} купил ${result.received.toFixed(6)} ${clean} на AMM за ${result.spent.toFixed(2)} USC`
       : `${req.session.username} продал ${result.spent.toFixed(6)} ${clean} на AMM за ${result.received.toFixed(2)} USC`;
-    const ev = { ts: Date.now(), text: txt };
-    await db.events.insert(ev);
-    io.emit('newEvent', ev);
+    await postEvent(io, txt);
     io.emit('walletUpdate', { username: req.session.username, wallet });
     io.emit('ammPoolUpdate', { ticker: clean });
     res.json({ ok: true, ...result, wallet });
@@ -1613,10 +1538,7 @@ router.delete('/admin/amm/pool/:ticker', auth, adminOnly, async (req, res) => {
         const wallet = await db.wallets.findOne({ username: r.username });
         io.emit('walletUpdate', { username: r.username, wallet });
       }
-      const txt = `🛑 Админ принудительно удалил AMM-пул ${ticker} — ликвидность возвращена ${refunds.length} держател${refunds.length === 1 ? 'ю' : 'ям'} (${refunds.map(r => `${r.username}: ${r.coinOut.toFixed(4)} ${ticker} + ${r.usdOut.toFixed(2)} USC`).join(', ')})`;
-      const ev = { ts: Date.now(), text: txt };
-      await db.events.insert(ev);
-      io.emit('newEvent', ev);
+      await postAdminEvent(io, `🛑 Админ принудительно удалил AMM-пул ${ticker} — ликвидность возвращена ${refunds.length} держател${refunds.length === 1 ? 'ю' : 'ям'} (${refunds.map(r => `${r.username}: ${r.coinOut.toFixed(4)} ${ticker} + ${r.usdOut.toFixed(2)} USC`).join(', ')})`);
     }
 
     io.emit('ammPoolUpdate', { ticker });

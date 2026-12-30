@@ -11,6 +11,7 @@
  * Плата за стройку и расходы уходят бирже, она же потом покупает товар.
  */
 const { db, clearHoldings, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
+const { postEvent, notify } = require('./events');
 
 const HOUR_MS        = 3_600_000;
 const MAX_LEVEL      = 10;
@@ -205,11 +206,13 @@ async function processProduction(io) {
     // О простое пишем один раз, а не каждый час
     const idle = made < 0.0001;
     if (idle && company.lastRun && company.lastRun.made < 0.0001) continue;
-    const ev = { ts: now, text: idle
-      ? `🏭 ${company.name} (${company.ticker}) остановила производство: ${reason}`
-      : `🏭 ${company.name} (${company.ticker}) выпустила ${Number(made.toFixed(4))} ${doc.coin}` };
-    await db.events.insert(ev);
-    if (io) io.emit('newEvent', ev);
+    if (idle) {
+      const text = `🏭 ${company.name} (${company.ticker}) остановила производство: ${reason}`;
+      await postEvent(io, text);
+      await notify(io, company.ownerNation, text, `#/company/${company.ticker}`);
+    } else {
+      await postEvent(io, `🏭 ${company.name} (${company.ticker}) выпустила ${Number(made.toFixed(4))} ${doc.coin}`);
+    }
   }
 }
 

@@ -13,6 +13,7 @@
  *  • Исполнение всегда по цене не хуже лимита: разница возвращается игроку.
  */
 const { db, getAllCoins, DEFAULT_SPREAD } = require('../db');
+const { postEvent, notify } = require('./events');
 const { shareTradeFee, assertCanSell } = require('./companies');
 const { impactFactor, cleanPrice, quoteTrade, amountForProceeds, amountToPrice, clipToBalance } = require('./pricing');
 
@@ -249,13 +250,10 @@ async function runMatching(io, prices) {
     const avg  = qty > 0 ? gross / qty : order.price;
     const dec  = avg < 1 ? 5 : 2;
     const done = order.status === 'filled';
-    const ev = {
-      ts: Date.now(),
-      text: `${order.username} ${order.side === 'buy' ? 'купил' : 'продал'} ${qty.toFixed(6)} ${order.coin} ` +
-            `по лимиту $${order.price} (средняя $${avg.toFixed(dec)})${done ? ' — ордер исполнен ✅' : ' — частично'}`,
-    };
-    await db.events.insert(ev);
-    if (io) io.emit('newEvent', ev);
+    await postEvent(io, `${order.username} ${order.side === 'buy' ? 'купил' : 'продал'} ${qty.toFixed(6)} ${order.coin} ` +
+            `по лимиту $${order.price} (средняя $${avg.toFixed(dec)})${done ? ' — ордер исполнен ✅' : ' — частично'}`);
+    if (done) await notify(io, order.username,
+      `Ордер исполнен: ${order.side === 'buy' ? 'куплено' : 'продано'} ${Number(order.amount.toPrecision(6))} ${order.coin} по лимиту $${order.price}`, `#/asset/${order.coin}`);
     users.add(order.username);
     books.add(order.coin);
   }
@@ -325,13 +323,8 @@ async function placeOrder({ username, coin, side, price, amount }, io) {
   // insert() в @seald-io/nedb не возвращает документ — нужен insertAsync
   const inserted = await db.orders.insertAsync(doc);
 
-  const ev = {
-    ts: Date.now(),
-    text: `${username} выставил лимитный ордер на ${sideLabel(side)} ${qty} ${coin} по $${limitPrice}`,
-  };
-  await db.events.insert(ev);
+  await postEvent(io, `${username} выставил лимитный ордер на ${sideLabel(side)} ${qty} ${coin} по $${limitPrice}`);
   if (io) {
-    io.emit('newEvent', ev);
     io.emit('orderbookUpdate', { coin });
   }
 
@@ -366,13 +359,8 @@ async function cancelOrder(username, id, io) {
   } });
 
   const wallet = await db.wallets.findOne({ username });
-  const ev = {
-    ts: Date.now(),
-    text: `${username} отменил лимитный ордер на ${sideLabel(order.side)} ${remaining(order).toFixed(6)} ${order.coin} по $${order.price}`,
-  };
-  await db.events.insert(ev);
+  await postEvent(io, `${username} отменил лимитный ордер на ${sideLabel(order.side)} ${remaining(order).toFixed(6)} ${order.coin} по $${order.price}`);
   if (io) {
-    io.emit('newEvent', ev);
     io.emit('walletUpdate', { username, wallet });
     io.emit('orderUpdate', { username });
     io.emit('orderbookUpdate', { coin: order.coin });

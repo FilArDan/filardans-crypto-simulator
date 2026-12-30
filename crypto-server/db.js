@@ -109,6 +109,7 @@ const COLLECTION_NAMES = [
   'users', 'wallets', 'loans', 'events', 'prices', 'customCoins', 'bots',
   'priceHistory', 'orders', 'companies', 'currencies', 'unions', 'tradeRestrictions',
   'settings', 'ammPools', 'ammPriceHistory', 'invites', 'contracts', 'companyApplications', 'volumeHistory',
+  'notifications', 'priceAlerts',
 ];
 
 const DEFAULT_BOTS = [
@@ -195,6 +196,11 @@ async function initDb() {
 
   // Лента событий читается с конца
   await db.events.ensureIndex({ fieldName: 'ts' });
+  // У старых записей о действиях ГМа ещё нет отметки, по которой они скрыты от игроков
+  await db.events.update(
+    { admin: { $exists: false }, text: /^[^А-Яа-яЁёA-Za-z]*(Админ |На рынке новый ресурс)|теперь может производить|больше ничего не производит$/ },
+    { $set: { admin: true } }, { multi: true });
+  await db.notifications.ensureIndex({ fields: { username: 1, ts: -1 } });
 
   // Индексы стакана лимитных ордеров
   await db.orders.ensureIndex({ fieldName: 'username' });

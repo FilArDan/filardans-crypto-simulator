@@ -17,6 +17,7 @@
  * по контрактам, оставшиеся от сорванной поставки и произведённые (production.js).
  */
 const { db, EXCHANGE_USERNAME, DEFAULT_SPREAD } = require('../db');
+const { postEvent, notifyOwners } = require('./events');
 const { quoteTrade, clipToBalance } = require('./pricing');
 
 const TRADE_FEE    = 0.004;           // как у игроков, см. routes/game.js
@@ -246,9 +247,10 @@ const RESULT_TEXT = {
 };
 
 async function announce(io, contract, note) {
-  const ev = { ts: Date.now(), text: `📜 ${RESULT_TEXT[contract.status](contract)}${note ? ` (${note})` : ''}` };
-  await db.events.insert(ev);
-  if (io) io.emit('newEvent', ev);
+  const text = `📜 ${RESULT_TEXT[contract.status](contract)}${note ? ` (${note})` : ''}`;
+  await postEvent(io, text);
+  // Свободный контракт снимает сам заказчик, ему об этом сообщать незачем
+  if (contract.executor) await notifyOwners(io, [contract.customer, contract.executor], text, '#/companies/contracts');
 }
 
 // ── Склад ────────────────────────────────────────────────────────────────────

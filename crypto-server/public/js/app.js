@@ -132,6 +132,7 @@ function showApp(username, profile) {
     uiMode:      (profile && profile.uiMode === 'simple') ? 'simple' : 'full',
   };
   loadFavorites();
+  loadNotifications();
   loadSparklines();
   renderProfileChip();
   document.getElementById('loginScreen').classList.add('hidden');
@@ -427,100 +428,6 @@ document.querySelectorAll('.ui-mode-btn').forEach(btn => {
   });
 });
 
-// ── УВЕДОМЛЕНИЯ ───────────────────────────────────────────────────────────────
-// Персональная лента: те же события общего фида (ts+text), отфильтрованные по
-// упоминанию моего логина — своя сделка/перевод/кредит/дефолт и т.п. Хранится
-// только в памяти вкладки (сбрасывается перезагрузкой/логаутом), т.к. это
-// уведомление о недавней активности, а не постоянный журнал.
-let myNotifications = [];
-let notifSeeded = false;
-const notifSeenKeys = new Set();
-
-function isMyNotification(text) {
-  if (!myUsername || !text) return false;
-  // Сравниваем целыми словами (юникод-safe разбивка), а не подстрокой —
-  // иначе логин одного игрока мог бы случайно совпасть с частью чужого текста.
-  return text.split(/[^\p{L}\p{N}_]+/u).includes(myUsername);
-}
-
-function notifKey(ev) { return ev.ts + '|' + ev.text; }
-
-function seedNotifications(events) {
-  if (notifSeeded || !Array.isArray(events)) return;
-  notifSeeded = true;
-  events.forEach(ev => { // приходит отсортированным от новых к старым
-    if (!isMyNotification(ev.text)) return;
-    const key = notifKey(ev);
-    if (notifSeenKeys.has(key)) return;
-    notifSeenKeys.add(key);
-    myNotifications.push(ev);
-  });
-  renderNotifBadge();
-}
-
-function addNotification(ev) {
-  if (!isMyNotification(ev.text)) return;
-  const key = notifKey(ev);
-  if (notifSeenKeys.has(key)) return;
-  notifSeenKeys.add(key);
-  myNotifications.unshift(ev);
-  if (myNotifications.length > 100) myNotifications.length = 100;
-  renderNotifBadge();
-
-  const panel = document.getElementById('notifPanel');
-  const list  = document.getElementById('notifList');
-  if (panel && list && !panel.classList.contains('hidden')) {
-    // Точечная вставка вместо renderNotifList() — не сбрасывает скролл,
-    // если ГМ в этот момент листает более старые уведомления.
-    if (list.querySelector('.notif-empty')) list.innerHTML = '';
-    list.insertAdjacentHTML('afterbegin', notifItemHtml(ev));
-  }
-}
-
-function notifItemHtml(ev) {
-  const t = new Date(ev.ts);
-  const time = t.toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  return `<div class="feed-item"><span>${escapeAttr(ev.text)}</span><span class="feed-time">${time}</span></div>`;
-}
-
-function renderNotifBadge() {
-  const badge = document.getElementById('notifBadge');
-  if (!badge) return;
-  const n = myNotifications.length;
-  badge.classList.toggle('hidden', n === 0);
-  badge.textContent = n > 5 ? '5+' : String(n);
-}
-
-function renderNotifList() {
-  const list = document.getElementById('notifList');
-  if (!list) return;
-  if (!myNotifications.length) {
-    list.innerHTML = '<div class="notif-empty">Уведомлений пока нет</div>';
-    return;
-  }
-  list.innerHTML = myNotifications.map(notifItemHtml).join('');
-}
-
-function toggleNotifPanel(forceOpen) {
-  const panel = document.getElementById('notifPanel');
-  if (!panel) return;
-  const willOpen = forceOpen !== undefined ? forceOpen : panel.classList.contains('hidden');
-  panel.classList.toggle('hidden', !willOpen);
-  if (willOpen) { renderNotifList(); toggleUserMenu(false); }
-}
-
-document.getElementById('notifBtn')?.addEventListener('click', e => {
-  e.stopPropagation();
-  toggleNotifPanel();
-});
-document.getElementById('notifClearBtn')?.addEventListener('click', e => {
-  e.stopPropagation();
-  myNotifications = [];
-  notifSeenKeys.clear();
-  renderNotifBadge();
-  renderNotifList();
-});
-document.getElementById('notifPanel')?.addEventListener('click', e => e.stopPropagation());
 document.addEventListener('click', () => { toggleNotifPanel(false); toggleUserMenu(false); });
 
 // ── МЕНЮ ИГРОКА ──────────────────────────────────────────────────────────────
@@ -1245,14 +1152,16 @@ async function loadDexChart() {
   dexChart.chart.timeScale().fitContent();
 }
 
-// ── УПРОЩЁННЫЙ РЕЖИМ: список активов и две кнопки ────────────────────────────
+const BELL_ICON = document.getElementById('assetAlert').innerHTML;
+
+// ── УПРОЩЁННЫЙ РЕЖИМ: список активов и кнопки ────────────────────────────
 function renderSimpleAssetList() {
   if (!isShown('simpleView')) return;
   const cap = a => marketStats[a.ticker]?.marketCap || 0;
   setHtml('simpleAssetBody', visibleAssets().sort((a, b) => cap(b) - cap(a)).map(a => {
     const price = prices[a.ticker] || 0, held = lastWallet?.[a.ticker] || 0;
     return `<tr>
-      <td class="k-name"><div class="coin-cell">${iconHtml(a.ticker)}<div class="coin-text"><b>${a.ticker}</b><span class="coin-name">${escapeAttr(a.name || marketStats[a.ticker]?.name || '')}</span>${held > 0 ? `<span class="cell-note held-note">есть ${fmtGoods(held, a.ticker)}</span>` : ''}</div></div></td>
+      <td class="k-name"><div class="coin-cell">${iconHtml(a.ticker)}<div class="coin-text"><b>${a.ticker}</b><span class="coin-name">${escapeAttr(a.name || marketStats[a.ticker]?.name || '')}</span>${held > 0 ? `<span class="cell-note held-note">есть ${fmtGoods(held, a.ticker)}</span>` : ''}</div><button type="button" class="star alert-btn" data-alert="${a.ticker}" title="Оповещение о цене" aria-label="Оповещение о цене">${BELL_ICON}</button></div></td>
       <td class="k-price"><b>${fmtRef(price, priceDecimals(price))}</b>${a.unit ? `<div class="cell-note">за 1 ${escapeAttr(a.unit)}</div>` : ''}</td>
       <td class="k-h24">${pctHtml(marketStats[a.ticker]?.change24h)}</td>
       <td class="k-mine">${held > 0 ? `<b>${fmtAmount(held)}</b><div class="cell-note">${fmtCompactRef(held * price)}</div>` : '<span class="muted">—</span>'}</td>
@@ -1306,6 +1215,8 @@ function renderAssetHeader() {
   star.classList.toggle('on', fav);
   star.setAttribute('aria-pressed', fav);
   star.setAttribute('aria-label', fav ? 'Убрать из избранного' : 'В избранное');
+
+  renderAlertButton();
 
   document.getElementById('assetPriceBig').textContent = fmtRef(price, dec);
   setHtml('assetChangeBig', stats.change24h == null ? '' : `${pctHtml(stats.change24h)} <span class="muted">24 ч</span>`);
@@ -2467,7 +2378,6 @@ async function loadState() {
   renderTicker(data.prices);
   renderPortfolio(data.wallet, data.coins);
   renderFeed(data.events || []);
-  seedNotifications(data.events || []);
   renderLeaderboard(data.players, data.prices);
   renderTransferSelect(data.players);
   renderCompanies(); // в карточках нужны цены и названия ресурсов
@@ -2585,6 +2495,7 @@ socket.on('connect', () => {
   if (!connectionLost) return;
   connectionLost = false;
   loadState().then(() => { loadOrders(); });
+  loadNotifications();
   reloadHistoryAfterGap();
 });
 
@@ -2593,6 +2504,7 @@ socket.on('priceUpdate', p => {
   renderTicker(p, prevPrices);
   addPricePoint(p);
   prevPrices = { ...p };
+  renderAlertDialog();
   recalcByPrices(p);
   updateBookMid(p);
   renderAssetList();
@@ -2636,8 +2548,10 @@ socket.on('newEvent', ev => {
   feed.insertAdjacentHTML('afterbegin',
     `<div class="feed-item"><span>${escapeAttr(ev.text)}</span><span class="feed-time">${time}</span></div>`);
   if (feed.children.length > 40) feed.lastChild.remove();
-  addNotification(ev);
 });
+
+socket.on('notification', onNotification);
+socket.on('alertsUpdate', loadNotifications);
 
 socket.on('walletUpdate', data => {
   if (data.username === myUsername) {

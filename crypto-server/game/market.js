@@ -170,7 +170,6 @@ async function tick(io) {
     prices[coin] = newPrice;
   }
 
-  await db.events.insert({ ts: Date.now(), text: 'Торговый цикл завершён 📈' });
   if (io) io.emit('priceUpdate', prices);
 
   updatePriceHistory(prices);
@@ -214,6 +213,7 @@ async function tick(io) {
   await processCompanies(io);
   await require('./contracts').processContracts(io);
   await require('./production').processProduction(io);
+  await require('./alerts').checkAlerts(io, updatedPrices);
 
   // Заставляем резервный фонд МТП после каждого цикла
   if (io) {

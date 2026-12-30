@@ -20,7 +20,13 @@ const io = new Server(httpServer, {
 // Игровые события (кошельки, кредиты, сделки) получают только вошедшие игроки:
 // остальные подключения не попадают в комнату и ничего не видят.
 const PLAYERS_ROOM = 'players';
-const broadcast = { emit: (event, ...args) => io.to(PLAYERS_ROOM).emit(event, ...args) };
+const ADMINS_ROOM  = 'admins';
+const userRoom = username => `user:${username}`;
+const broadcast = {
+  emit:     (event, ...args) => io.to(PLAYERS_ROOM).emit(event, ...args),
+  toAdmins: (event, ...args) => io.to(ADMINS_ROOM).emit(event, ...args),
+  toUser:   (username, event, ...args) => io.to(userRoom(username)).emit(event, ...args),
+};
 app.set('io', broadcast);
 // Кто из игроков сейчас держит игру открытой (админ не считается)
 app.set('onlinePlayers', () => [...new Set([...io.sockets.sockets.values()]
@@ -190,6 +196,7 @@ app.use('/auth', rateLimiter);
 app.use('/auth', require('./routes/auth'));
 app.use('/api',  require('./routes/game'));
 app.use('/api',  require('./routes/profile'));
+app.use('/api',  require('./routes/notifications'));
 
 // ── Пауза ─────────────────────────────────────────────────────────────────────
 let paused = false;
@@ -238,7 +245,8 @@ io.engine.use(sessionMiddleware);
 io.on('connection', socket => {
   const sess = socket.request.session;
   if (!sess || !sess.username) return;
-  socket.join(PLAYERS_ROOM);
+  socket.join([PLAYERS_ROOM, userRoom(sess.username)]);
+  if (sess.role === 'admin') socket.join(ADMINS_ROOM);
   console.log('[socket] подключился:', socket.id);
   socket.emit('tickSpeedChanged', { ms: tickSpeedMs });
   socket.emit('pauseChanged', { paused });

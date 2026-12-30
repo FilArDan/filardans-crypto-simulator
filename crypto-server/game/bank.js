@@ -1,5 +1,6 @@
 /* ===== МИРОВОЙ БАНК — кредитная механика межгосударственного рынка ===== */
 const { db, getAllCoins, EXCHANGE_USERNAME } = require('../db');
+const { postEvent, notify } = require('./events');
 const { quoteTrade } = require('./pricing');
 const { shareTradeFee } = require('./companies');
 
@@ -132,15 +133,11 @@ async function executeDefault(username, wallet, loanDue, prices, coins, io) {
     await db.loans.update({ username, paid: { $ne: true } }, { $set: { due: remaining, defaulted: true } });
   }
 
-  const ev = {
-    ts:   Date.now(),
-    text: `⚠️ МАРЖИН-КОЛЛ! ${username} — активы принудительно проданы ($${proceeds.toFixed(2)}). Остаток долга: $${remaining.toFixed(2)}`
-  };
-  await db.events.insert(ev);
+  await postEvent(io, `⚠️ МАРЖИН-КОЛЛ! ${username} — активы принудительно проданы ($${proceeds.toFixed(2)}). Остаток долга: $${remaining.toFixed(2)}`);
+  await notify(io, username, `⚠️ Маржин-колл: активы принудительно проданы на $${proceeds.toFixed(2)}, остаток долга $${remaining.toFixed(2)}`, '#/bank');
 
   if (io) {
     const finalWallet = await db.wallets.findOne({ username });
-    io.emit('newEvent',     ev);
     io.emit('marginCall',   { username, remaining });
     io.emit('walletUpdate', { username, wallet: finalWallet });
     io.emit('loanUpdate',   { username, due: remaining, rate: 0, marginRatio: 0 });

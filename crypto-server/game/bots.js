@@ -1,6 +1,7 @@
 /* ===== СЕРВЕРНЫЕ БОТЫ (порт из singleplayer/js/bots.js) ===== */
 
 const { db, EXCHANGE_USERNAME } = require('../db');
+const { postEvent } = require('./events');
 const { quoteTrade, amountForBudget, impactFactor } = require('./pricing');
 const { shareTradeFee } = require('./companies');
 const { isOpenCompany } = require('./unions');
@@ -250,12 +251,7 @@ async function executeBotDefault(botName, bot, loanDue, prices, io) {
     { $set: remaining < 0.01 ? { due: 0, paid: true, defaulted: true } : { due: remaining, defaulted: true } }
   );
 
-  const ev = {
-    ts: Date.now(),
-    text: `⚠️ МАРЖИН-КОЛЛ БОТА! ${botName} не смог обслуживать кредит — активы принудительно проданы ($${proceeds.toFixed(2)}). Остаток задолженности: $${remaining.toFixed(2)}`,
-  };
-  await db.events.insert(ev);
-  if (io) io.emit('newEvent', ev);
+  await postEvent(io, `⚠️ МАРЖИН-КОЛЛ БОТА! ${botName} не смог обслуживать кредит — активы принудительно проданы ($${proceeds.toFixed(2)}). Остаток задолженности: $${remaining.toFixed(2)}`);
 }
 
 /**
@@ -337,12 +333,7 @@ async function forceBotUnfreeze(coin, prices, io) {
   await shareTradeFee(coin, feeOf(proceeds));
   const newPrice = await applyTP(coin, amt, 'sell');
 
-  const ev = {
-    ts: Date.now(),
-    text: `📤 Рынок ${coin} разморожен: ${biggest.name} зафиксировал часть прибыли (${amt.toFixed(4)} ${coin}) — резерв биржи пополнен.`,
-  };
-  await db.events.insert(ev);
-  if (io) io.emit('newEvent', ev);
+  await postEvent(io, `📤 Рынок ${coin} разморожен: ${biggest.name} зафиксировал часть прибыли (${amt.toFixed(4)} ${coin}) — резерв биржи пополнен.`);
 
   return newPrice;
 }

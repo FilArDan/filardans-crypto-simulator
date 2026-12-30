@@ -147,7 +147,9 @@ async function approve(id) {
 
 async function reject(id, reason) {
   const a = await findPending(id);
-  await db.companyApplications.update({ _id: a._id }, { $set: { status: 'rejected', reason: String(reason || '').trim().slice(0, 200) } });
+  const rejected = { status: 'rejected', reason: String(reason || '').trim().slice(0, 200) };
+  await db.companyApplications.update({ _id: a._id }, { $set: rejected });
+  return { ...a, ...rejected };
 }
 
 module.exports = { getSettings, setSettings, apply, cancel, playerInfo, listPending, approve, reject };

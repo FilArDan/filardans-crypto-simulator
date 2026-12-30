@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const router = express.Router();
 const { db } = require('../db');
+const { postEvent } = require('../game/events');
 const {
   RegistrationError, isRegistrationEnabled, findActiveInvite, registerPlayer,
 } = require('../game/registration');
@@ -88,9 +89,7 @@ router.post('/register', async (req, res) => {
     if (codeFails) codeFails.count--;
 
     const user = await registerPlayer({ invite, username, password });
-    const ev = { ts: Date.now(), text: `👋 Новый игрок: ${user.username}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
+    await postEvent(req.app.get('io'), `👋 Новый игрок: ${user.username}`);
     startSession(req, res, user);
   } catch(e) {
     if (e instanceof RegistrationError) return res.status(e.status).json({ error: e.message });

@@ -81,9 +81,10 @@ async function getMarketStats() {
       low24:       day.low,
       holders:     owners.filter(o => o[d.coin] > 0).length,
       icon:        d.icon || null,
+      ...(d.playerToken ? { playerToken: true, creator: d.creator } : {}),
     };
   }
   return stats;
 }
 
-module.exports = { getMarketStats };
+module.exports = { getMarketStats, getAssetNames };

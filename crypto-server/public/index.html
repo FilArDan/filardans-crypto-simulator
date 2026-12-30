@@ -164,6 +164,10 @@
     </div>
 
     <div id="marketNav" class="market-nav"></div>
+    <div id="tokenBar" class="token-bar hidden">
+      <div id="tokenSummary" class="token-summary"></div>
+      <button type="button" class="btn btn-primary btn-sm" id="tokenOpen">Выпустить токен</button>
+    </div>
 
     <table class="asset-list-table">
       <colgroup>
@@ -277,7 +281,7 @@
           <div class="err-msg" id="loanError" role="alert"></div>
           <button type="submit" class="btn btn-primary trade-btn-main">Взять кредит</button>
         </form>
-        <p class="hint">Проценты добавляются к долгу каждый тик. Если долг дойдёт до 80% вашего капитала, биржа сама продаст все активы и заберёт долг.</p>
+        <p class="hint">Проценты добавляются к долгу каждый тик. Если долг дойдёт до 80% вашего капитала, биржа сама продаст все активы и заберёт долг. Токены игроков в капитал для кредита не входят, но при продаже тоже уйдут.</p>
       </section>
 
       <section class="card">
@@ -459,6 +463,25 @@
       <div id="foundingHint" class="muted"></div>
       <div id="foundingError" class="err-msg" role="alert"></div>
       <button type="submit" class="btn btn-primary trade-btn-main">Отправить заявку</button>
+    </form>
+  </dialog>
+
+  <dialog id="tokenDialog" class="quick-buy wide-dialog">
+    <form id="tokenForm" class="trade-form" autocomplete="off">
+      <div class="qb-head"><h2>Новый токен</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+      <p class="hint">Весь тираж поступит на биржу. Бесплатных токенов создателю не достаётся: вы покупаете их наравне со всеми. Удалить или переименовать токен потом нельзя.</p>
+      <div class="g2">
+        <label class="fld">Название<input name="name" type="text" minlength="3" maxlength="40" required></label>
+        <label class="fld">Тикер<input name="ticker" type="text" minlength="2" maxlength="8" required style="text-transform:uppercase"></label>
+        <label class="fld">Начальная цена (USD)<input name="price" type="number" step="any" min="0.01" max="100000" placeholder="1" required></label>
+        <label class="fld">Тираж<input name="supply" type="number" step="1" min="1000" max="1000000000" placeholder="1000000" required></label>
+        <label class="fld">Характер<select name="character"><option value="calm">Спокойный: цена почти не скачет</option><option value="normal" selected>Обычный</option><option value="wild">Дикий: резкие взлёты и падения</option></select></label>
+        <label class="fld">Иконка, ссылка (необязательно)<input name="icon" type="url" maxlength="500" placeholder="https://.../logo.png"></label>
+      </div>
+      <div id="tokenHint" class="muted"></div>
+      <p class="hint" id="tokenTerms"></p>
+      <div id="tokenError" class="err-msg" role="alert"></div>
+      <button type="submit" class="btn btn-primary trade-btn-main" id="tokenSubmit">Выпустить токен</button>
     </form>
   </dialog>
 
@@ -722,6 +745,7 @@
 <script src="/js/player/home.js"></script>
 <script src="/js/player/market.js"></script>
 <script src="/js/player/trade.js"></script>
+<script src="/js/player/tokens.js"></script>
 <script src="/js/player/asset.js"></script>
 <script src="/js/player/dex.js"></script>
 <script src="/js/player/companies.js"></script>

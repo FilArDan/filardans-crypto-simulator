@@ -183,6 +183,7 @@ async function tick(io) {
   await require('./contracts').processContracts(io);
   await require('./autoContracts').processAutoContracts(io);
   await require('./production').processProduction(io);
+  await require('./tokens').processTokens(io);
   await require('./alerts').checkAlerts(io, updatedPrices);
 
   // Заставляем резервный фонд МТП после каждого цикла

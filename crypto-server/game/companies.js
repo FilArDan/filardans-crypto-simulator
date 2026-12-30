@@ -255,10 +255,13 @@ async function payFromExchange(ticker, amount, keep = 0) {
   await db.companies.update({ ticker }, { $inc: { cash: +pay } });
 }
 
-// Вызывается после каждой сделки, когда комиссия уже на счёте биржи
-async function shareTradeFee(ticker, fee) {
-  if (!(fee > 0) || !(await db.companies.findOne({ ticker }))) return;
-  await payFromExchange(ticker, fee * COMPANY_FEE_SHARE);
+// Вызывается после каждой сделки, когда комиссия уже на счёте биржи.
+// traders — игроки, заплатившие её; у сделок ботов не указываются
+async function shareTradeFee(ticker, fee, traders) {
+  if (!(fee > 0)) return;
+  const doc = await db.prices.findOne({ coin: ticker });
+  if (doc?.playerToken) { await require('./tokens').accrueRoyalty(doc, fee, traders); return; }
+  if (await db.companies.findOne({ ticker })) await payFromExchange(ticker, fee * COMPANY_FEE_SHARE);
 }
 
 // ── Раздача денег из кассы держателям акций ──────────────────────────────────

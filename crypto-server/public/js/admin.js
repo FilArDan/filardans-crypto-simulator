@@ -16,6 +16,7 @@ let allContracts = [];
 let allUnions    = [];
 let ammPools     = [];
 let ammEnabled   = false;
+let playerTokens  = { blocked: [] };                 // условия выпуска токенов и кому он запрещён
 let autoContracts = {};                              // заказы биржи: настройки и расход за сутки
 let founding     = { settings: {}, applications: [] }; // заявки на компании и их условия
 let gameEvents   = [];
@@ -447,10 +448,10 @@ dialogForm('botDialog',    values => api('POST', '/api/admin/bot/create', values
 })();
 
 // ── МОНЕТЫ, АКЦИИ И РЕСУРСЫ ──────────────────────────────────────────────────
-const ASSET_TYPES = { token: 'Токены', company: 'Акции', resource: 'Ресурсы' };
+const ASSET_TYPES = { token: 'Токены', company: 'Акции', player: 'Токены игроков', resource: 'Ресурсы' };
 const companyOf   = ticker => allCompanies.find(c => c.ticker === ticker);
 const resourceOf  = ticker => allResources.find(r => r.ticker === ticker);
-const assetType   = ticker => (companyOf(ticker) ? 'company' : resourceOf(ticker) ? 'resource' : 'token');
+const assetType   = ticker => (companyOf(ticker) ? 'company' : resourceOf(ticker) ? 'resource' : coinMeta[ticker]?.playerToken ? 'player' : 'token');
 const assetName   = ticker => companyOf(ticker)?.name || coinMeta[ticker]?.name || ticker;
 const pct         = value => +((value || 0) * 100).toFixed(3); // доля → проценты для поля
 const pctHtml     = v => (v == null ? '—' : `<span class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${fmt(v)}%</span>`);
@@ -468,7 +469,7 @@ function renderMarket() {
   setRows('marketBody', tickers.map(ticker => {
     const m = coinMeta[ticker];
     return { key: ticker, html: `
-      <td class="k-name">${assetCell(ticker)}</td>
+      <td class="k-name">${m.playerToken ? assetCell(ticker, `${m.name} · ${m.creator || '—'}`) : assetCell(ticker)}</td>
       <td>$${fmt(prices[ticker], priceDec(ticker))}</td>
       <td class="k-opt3">${pctHtml(marketStatsData[ticker]?.change24h)}</td>
       <td class="k-opt2">${fmtShort(m.liquidity)}</td>
@@ -494,6 +495,11 @@ document.querySelector('#coinDialog [name=ticker]').addEventListener('input', e 
   const known = BASE_COIN_DEFAULTS[e.target.value.toUpperCase()];
   if (known) for (const [name, value] of Object.entries({ ...known, drift: 0 })) e.target.form.elements[name].value = value;
 });
+DIALOG_PREPARE.tokensDialog = form => {
+  form.elements.enabled.value = playerTokens.enabled ? '1' : '';
+  for (const key of ['limit', 'fee', 'playerShare', 'botShare', 'dayCap']) form.elements[key].value = playerTokens[key];
+};
+dialogForm('tokensDialog', values => api('POST', '/api/admin/tokens/settings', values), loadAdminData);
 dialogForm('coinDialog', v => api('POST', '/api/admin/coin/create', { ...v, vol: v.vol / 100, drift: v.drift / 100 }), loadAdminData);
 
 // ── КОМПАНИИ И ЗАЯВКИ (правила — в game/companies.js и game/founding.js) ──────
@@ -933,7 +939,9 @@ const personTabs = {
         ${field('Причина', 'reason', '', { type: 'text', attrs: 'maxlength="60" placeholder="по просьбе игрока"' })}
       </div>
       <button type="submit" class="btn btn-secondary">Запретить</button>
-    </form>`;
+    </form>
+    <div style="margin-top:14px">${playerTokens.blocked.includes(p.name)
+      ? lineHtml('Выпуск токенов запрещён', '', 'tokensAllow', p.name, 'Разрешить') : lineHtml('Выпуск токенов разрешён', '', 'tokensBlock', p.name, 'Запретить')}</div>`;
   },
 
   account: p => `${p.bot ? '' : `<form class="trade-form" data-act="password" autocomplete="off">
@@ -1069,13 +1077,15 @@ const ITEM_KINDS = {
       ? { ticker, type: assetType(ticker), meta: coinMeta[ticker], price: prices[ticker] || 0, company: companyOf(ticker), resource: resourceOf(ticker) } : null,
     head: a => ({
       icon: `${escapeAttr(a.ticker.slice(0, 1))}${a.meta.icon ? `<img src="${escapeAttr(a.meta.icon)}" alt="" onerror="this.remove()">` : ''}`,
-      name: assetName(a.ticker), note: a.company ? `${a.ticker} · владелец ${escapeAttr(a.company.ownerNation)}` : a.ticker,
+      name: assetName(a.ticker), note: a.company ? `${a.ticker} · владелец ${escapeAttr(a.company.ownerNation)}`
+        : a.meta.playerToken ? `${a.ticker} · создатель ${a.meta.creator ? escapeAttr(a.meta.creator) : 'удалён'}` : a.ticker,
     }),
     facts: a => [
       ['Цена', '$' + fmt(a.price, priceDec(a.ticker))], ['24 ч', pctHtml(marketStatsData[a.ticker]?.change24h)],
       ['Капитализация', '$' + fmtCompact(a.meta.supply * a.price)],
       a.company ? ['Касса', '$' + fmt(a.company.cash)] : a.resource ? ['Прибыль в час', '$' + fmt(resourceProfit(a.resource))]
         : ['Оборот 24 ч', '$' + fmtCompact(marketStatsData[a.ticker]?.volume24 || 0)],
+      ...(a.meta.playerToken ? [['Доход создателя', '$' + fmt(a.meta.royalty)]] : []),
     ],
     tabs: a => [
       ...(a.company ? [['cash', 'Касса'], ['plant', 'Занятие'], ['access', 'Доступ']] : a.resource ? [['production', 'Производство']] : []),
@@ -1170,6 +1180,8 @@ const ITEM_ACTIONS = {
   currency: async (p, el) => [await post('currency/params', { nation: p.name, ...formValues(el) }), 'Сохранено'],
   ban:      async (p, el) => [await post('restriction', { username: p.name, ...formValues(el) }), 'Запрет добавлен'],
   unban:    async (p, el) => [await del('restriction', el.dataset.id), 'Запрет снят'],
+  tokensBlock: async p => [await post('tokens/block', { username: p.name, blocked: true }), 'Выпуск токенов запрещён'],
+  tokensAllow: async p => [await post('tokens/block', { username: p.name, blocked: false }), 'Выпуск токенов разрешён'],
   password: async (p, el) => [await post('player/password', { username: p.name, ...formValues(el) }), 'Пароль обновлён'],
   deletePerson: p => (p.bot
     ? ask(`Удалить бота "${p.name}"?`, () => del('bot', p.name))
@@ -1357,6 +1369,7 @@ const DATA_SOURCES = {
   '/api/admin/resources':    d => { allResources = d; },
   '/api/admin/services':     d => { allServices = d; },
   '/api/admin/contracts':    d => { allContracts = d; },
+  '/api/admin/tokens':       d => { playerTokens = d; },
   '/api/admin/contracts/auto': d => { autoContracts = d; },
   '/api/admin/founding':     d => { founding = d; },
   '/api/admin/unions':       d => { allUnions = d; },

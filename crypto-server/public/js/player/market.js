@@ -15,15 +15,18 @@ function toggleFavorite(ticker) {
   renderAssetList();
 }
 
+const PLAYER_MARKET = 'PLAYER_TOKENS'; // подчёркивание: код союза таким не бывает
+
 // ── РЫНКИ ─────────────────────────────────────────────────────────────────────
 function computeMarkets() {
   const companyByTicker = {};
   lastCompanies.forEach(c => { companyByTicker[c.ticker] = c; });
   const companyTickers = new Set(allCompanyTickers);
 
-  const tokens = [], stocks = [], goods = [];
+  const tokens = [], stocks = [], goods = [], playerTokens = [];
   currentCoins.forEach(ticker => {
     if (resources[ticker]) { goods.push({ ticker, ...resources[ticker], isCompany: false }); return; }
+    if (marketStats[ticker]?.playerToken) { playerTokens.push({ ticker, name: null, isCompany: false }); return; }
     if (!companyTickers.has(ticker)) { tokens.push({ ticker, name: null, isCompany: false }); return; }
     const comp = companyByTicker[ticker];
     if (comp) stocks.push({ ticker, name: comp.name, isCompany: true }); // без доступа — не показываем нигде
@@ -31,6 +34,7 @@ function computeMarkets() {
 
   const markets = [{ id: 'TOKENS', name: 'Токены', assets: tokens }];
   if (stocks.length) markets.push({ id: 'STOCKS', name: 'Акции', assets: stocks });
+  if (playerTokens.length || tokenInfo?.enabled) markets.push({ id: PLAYER_MARKET, name: 'Токены игроков', assets: playerTokens });
   if (goods.length) markets.push({ id: 'RESOURCES', name: 'Ресурсы', assets: goods });
 
   // У союза своего тикера/токена нет — это просто группа доступа, вкладка
@@ -57,6 +61,7 @@ function renderMarketNav() {
   nav.innerHTML = markets.map(m =>
     `<button type="button" class="market-tab${m.id === currentMarket ? ' on' : ''}" data-market="${m.id}">${escapeAttr(m.name)}</button>`
   ).join('');
+  renderTokenBar();
 }
 
 // Переключение сортировки списка активов — повторный клик по той же колонке
@@ -121,7 +126,7 @@ function renderAssetList() {
   const market = markets.find(m => m.id === currentMarket) || markets[0];
   if (!market.assets.length) {
     body.innerHTML = `<tr><td colspan="10" class="table-empty">${market.id === 'FAVORITES'
-      ? 'Отметьте актив звёздочкой, и он появится здесь' : 'На этом рынке пока нет активов'}</td></tr>`;
+      ? 'Отметьте актив звёздочкой, и он появится здесь' : market.id === PLAYER_MARKET ? 'Токенов игроков пока нет. Выпустите первый!' : 'На этом рынке пока нет активов'}</td></tr>`;
     return;
   }
 
@@ -235,7 +240,7 @@ const map = { market: 'TOKENS', period: 'change24h' };
 
 function renderPlayerTreemap() {
   if (!isShown('treemapView')) return;
-  const markets = computeMarkets().filter(m => ['TOKENS', 'STOCKS', 'RESOURCES'].includes(m.id));
+  const markets = computeMarkets().filter(m => ['TOKENS', 'STOCKS', PLAYER_MARKET, 'RESOURCES'].includes(m.id));
   if (!markets.some(m => m.id === map.market)) map.market = 'TOKENS';
   setHtml('mapMarkets', markets.map(m =>
     `<button type="button" class="market-tab${m.id === map.market ? ' on' : ''}" data-market="${m.id}">${m.name}</button>`).join(''));

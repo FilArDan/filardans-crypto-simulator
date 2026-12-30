@@ -9,6 +9,7 @@ function showApp(username, profile) {
   loadFavorites();
   loadNotifications();
   loadSparklines();
+  loadTokens();
   renderProfileChip();
   document.getElementById('loginScreen').classList.add('hidden');
   document.getElementById('appScreen').classList.remove('hidden');
@@ -241,6 +242,7 @@ socket.on('coinsUpdated', ({ coins }) => {
   updateChartCoins(coins);
   if (currentAsset && !coins.includes(currentAsset)) redirect(tabRoute('trading'));
   loadState();
+  loadTokens();
   loadSparklines();
   loadOrders();
   loadOrderBook();

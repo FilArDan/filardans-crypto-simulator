@@ -359,6 +359,7 @@
   <section class="admin-section" id="section-market" hidden>
     <div class="list-bar">
       <div class="seg" id="assetTypes"></div>
+      <button class="btn btn-secondary btn-sm" type="button" data-open="tokensDialog">Условия для токенов игроков</button>
       <button class="btn btn-primary btn-sm" type="button" data-open="coinDialog">Создать монету</button>
     </div>
     <table class="asset-list-table admin-table">
@@ -568,6 +569,24 @@
     <p class="hint live-hint"></p>
     <div class="err-msg" role="alert"></div>
     <button type="submit" class="btn btn-primary trade-btn-main">Создать контракт</button>
+  </form>
+</dialog>
+
+<dialog id="tokensDialog" class="quick-buy wide-dialog">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Токены игроков</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <p class="hint">Игроки выпускают токены сами, без заявок. Весь тираж поступает на биржу, создатель получает часть её комиссии. Запретить выпуск одному игроку можно в его окне, вкладка «Запреты».</p>
+    <div class="g2">
+      <label class="fld">Разрешить выпуск<select name="enabled"><option value="1">Да</option><option value="">Нет</option></select></label>
+      <label class="fld">Токенов на игрока<input name="limit" type="number" min="1" max="20" step="1" required></label>
+      <label class="fld">Сбор за первый токен ($)<input name="fee" type="number" min="0" step="any" required></label>
+      <label class="fld">Доход создателя в день не больше ($)<input name="dayCap" type="number" min="0" step="any" required></label>
+      <label class="fld">Создателю со сделок игроков (%)<input name="playerShare" type="number" min="0" max="0.4" step="any" required></label>
+      <label class="fld">Создателю со сделок ботов (%)<input name="botShare" type="number" min="0" max="0.4" step="any" required></label>
+    </div>
+    <p class="hint">Каждый следующий токен игрока стоит вдвое дороже предыдущего. Предел дохода действует на каждый токен отдельно.</p>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Сохранить</button>
   </form>
 </dialog>
 

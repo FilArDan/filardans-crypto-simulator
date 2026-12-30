@@ -51,7 +51,7 @@ router.post('/trade', auth, async (req, res) => {
       // Игрок платит USD → биржа; биржа отдаёт монеты → игрок
       await db.wallets.update({ username: req.session.username }, { $inc: { usd: -cost,   [coin]: +amount } });
       await db.wallets.update({ username: reserveAccount },       { $inc: { usd: +cost,   [coin]: -amount } });
-      await shareTradeFee(coin, feeAmount);
+      await shareTradeFee(coin, feeAmount, [req.session.username]);
       require('../game/volume').recordTrade(coin, baseValue);
 
       await applyTradePressure(coin, amount, 'buy');
@@ -82,7 +82,7 @@ router.post('/trade', auth, async (req, res) => {
       // Игрок отдаёт монеты → биржа; биржа платит USD → игрок
       await db.wallets.update({ username: req.session.username }, { $inc: { usd: +proceeds, [coin]: -amount } });
       await db.wallets.update({ username: reserveAccount },       { $inc: { usd: -proceeds, [coin]: +amount } });
-      await shareTradeFee(coin, feeAmount);
+      await shareTradeFee(coin, feeAmount, [req.session.username]);
       require('../game/volume').recordTrade(coin, baseValue);
 
       await applyTradePressure(coin, amount, 'sell');

@@ -6,6 +6,7 @@ const { cancelOrdersForUser } = require('../../game/orders');
 const { returnHoldingsToReserve } = require('../../game/unions');
 const { postAdminEvent } = require('../../game/events');
 const registration = require('../../game/registration');
+const tokens = require('../../game/tokens');
 const { DEFAULT_CURRENCY, getAllPrices, emitBankUpdate } = require('../../game/live');
 const { auth, adminOnly, moneyRouter } = require('../middleware');
 
@@ -168,6 +169,7 @@ router.delete('/admin/player/:username', auth, adminOnly, async (req, res) => {
       await returnHoldingsToReserve(holdings);
     }
 
+    await tokens.releaseCreator(username);
     await db.users.remove({ username }, {});
     await db.wallets.remove({ username }, {});
     await db.loans.remove({ username }, { multi: true });

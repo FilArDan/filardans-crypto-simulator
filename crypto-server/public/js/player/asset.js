@@ -41,6 +41,7 @@ function renderAssetHeader() {
     ['Всего выпущено', stats.supply != null && goods(stats.supply)],
     ['Запас биржи', stats.exchangeReserve != null && goods(stats.exchangeReserve)],
     ['Держатели', stats.holders != null && fmt(stats.holders, 0)],
+    ...(stats.playerToken ? [['Создатель', stats.creator ? escapeAttr(stats.creator) : 'удалён']] : []),
     ['Спред биржи', `${fmt(spreadFor(ticker) * 100, 2)}%`],
   ];
   setHtml('assetFacts', factsHtml(facts.map(([label, value]) => [label, value || '—'])));

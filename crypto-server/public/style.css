@@ -425,6 +425,8 @@ col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spar
 .contract-line:last-child{border-bottom:none;}
 .contract-line b{white-space:nowrap;}
 
+.token-bar{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;margin:12px 0;flex-wrap:wrap;}
+.token-summary{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:13px;}
 .contract-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px;align-items:start;margin-top:14px;}
 .contract-card h2{font-size:15px;}
 .contract-card p{font-size:13px;margin:-4px 0 10px;overflow-wrap:anywhere;}

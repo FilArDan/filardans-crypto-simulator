@@ -46,6 +46,12 @@ function portfolioValue(wallet, prices, coins) {
   return (wallet.usd || 0) + coinValue(wallet, prices, coins);
 }
 
+// Что считается залогом. Токены игроков — нет: их цену легко разогнать самому.
+// При маржин-колле продаются и они
+async function collateralCoins() {
+  return (await db.prices.find({ playerToken: { $ne: true } })).map(d => d.coin);
+}
+
 // ── Расчёт долговой нагрузки ─────────────────────────────────────────────────
 function computeMarginRatio(wallet, prices, coins, loanDue) {
   if (!loanDue || loanDue <= 0) return 0;
@@ -64,6 +70,7 @@ async function accrueInterest(io, prices, priceHistory) {
   if (!loans.length) return;
 
   const rate = computeLoanRate(priceHistory || {});
+  const collateral = await collateralCoins();
 
   for (const loan of loans) {
     // После маржин-колла остаток долга заморожен: взять с игрока уже нечего,
@@ -75,7 +82,7 @@ async function accrueInterest(io, prices, priceHistory) {
     const wallet = await db.wallets.findOne({ username: loan.username });
     if (!wallet) continue;
 
-    const marginRatio = computeMarginRatio(wallet, prices, coins, newDue);
+    const marginRatio = computeMarginRatio(wallet, prices, collateral, newDue);
 
     if (io) {
       io.emit('loanUpdate', { username: loan.username, due: newDue, rate: loanRate, marginRatio });
@@ -110,7 +117,7 @@ async function executeDefault(username, wallet, loanDue, prices, coins, io) {
       // Монеты переходят к бирже, биржа платит игроку USD (минус комиссия)
       await db.wallets.update({ username },            { $set:  { [coin]: 0 } });
       await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: +amt, usd: -coinProceeds } });
-      await shareTradeFee(coin, amt * avgPrice * TRADE_FEE);
+      await shareTradeFee(coin, amt * avgPrice * TRADE_FEE, [username]);
       await db.prices.update({ coin }, { $set: { price: endPrice } });
       prices[coin] = endPrice;
     }
@@ -146,6 +153,7 @@ async function executeDefault(username, wallet, loanDue, prices, coins, io) {
 module.exports = {
   BASE_RATE,
   accrueInterest,
+  collateralCoins,
   computeLoanRate,
   computeMarginRatio,
   coinValue,

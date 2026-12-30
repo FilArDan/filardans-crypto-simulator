@@ -155,4 +155,4 @@ async function reject(id, reason) {
   return { ...a, ...rejected };
 }
 
-module.exports = { getSettings, setSettings, apply, cancel, playerInfo, listPending, approve, reject };
+module.exports = { checkName, checkTicker, RESERVED, getSettings, setSettings, apply, cancel, playerInfo, listPending, approve, reject };

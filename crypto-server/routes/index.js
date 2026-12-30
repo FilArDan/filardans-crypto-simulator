@@ -6,7 +6,7 @@ const express = require('express');
 const router  = express.Router();
 
 for (const section of [
-  'market', 'trade', 'bank', 'companies', 'dex', 'profile', 'notifications',
+  'market', 'trade', 'bank', 'companies', 'tokens', 'dex', 'profile', 'notifications',
   'admin/players', 'admin/bots', 'admin/coins', 'admin/companies', 'admin/unions', 'admin/dex', 'admin/control',
 ]) router.use(require(`./${section}`));
 

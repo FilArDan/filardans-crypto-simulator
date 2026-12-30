@@ -21,7 +21,7 @@ async function getUsualPrice(coin) {
 }
 
 // ── Ресурсы и акции: боты не скупают рынок ───────────────────────────────────
-// Ресурсы нужны компаниям как сырьё, акции — игрокам, а боты без ограничения
+// Ресурсы нужны компаниям как сырьё, акции и токены игроков — игрокам, а боты без ограничения
 // выкупают с биржи всё. Поэтому на бирже должна оставаться доля EXCHANGE_FLOOR
 // от всего, что туда вышло: покупку, которая уводит запас ниже, бот не делает,
 // а уже купленное лишнее боты понемногу продают обратно.
@@ -35,6 +35,7 @@ const RETURN_IMPACT = 0.0002;
 function exchangeFloor(doc, company) {
   const supply = doc.supply || 0;
   if (doc.production) return Math.max(0, supply - (doc.vaultRemaining || 0)) * EXCHANGE_FLOOR;
+  if (doc.playerToken) return supply * EXCHANGE_FLOOR;
   if (!company) return 0;
   // Из закрытой компании боты выходят полностью
   if (!isOpenCompany(company) && !(company.unionCodes || []).length) return supply;

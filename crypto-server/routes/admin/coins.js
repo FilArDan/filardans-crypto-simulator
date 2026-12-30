@@ -5,8 +5,9 @@ const contracts = require('../../game/contracts');
 const { swingOf, levelOf, MAX_SWING } = require('../../game/levels');
 const { postAdminEvent } = require('../../game/events');
 const alerts = require('../../game/alerts');
+const tokens = require('../../game/tokens');
 const { getAllPrices } = require('../../game/live');
-const { auth, adminOnly, moneyRouter } = require('../middleware');
+const { auth, adminOnly, moneyRouter, companyAction } = require('../middleware');
 
 const router = moneyRouter();
 
@@ -35,6 +36,9 @@ router.get('/admin/coins', auth, adminOnly, async (req, res) => {
         exchangeReserve: (exchWallet && exchWallet[d.coin]) || 0,
         isCustom:  customTickers.has(d.coin),
         isBase,
+        playerToken: !!d.playerToken,
+        creator:     d.creator || null,
+        royalty:     d.royalty?.total || 0,
         name:  isBase ? (COIN_META[d.coin]?.name  || d.coin) : (custom.find(c => c.ticker === d.coin)?.name  || d.coin),
       };
     });
@@ -199,6 +203,18 @@ router.post('/admin/coin/create', auth, adminOnly, async (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Токены игроков (game/tokens.js) ──────────────────────────────────────────
+router.get('/admin/tokens', auth, adminOnly, async (req, res) => {
+  try { res.json(await tokens.describe()); }
+  catch(e) { res.status(500).json({ error: e.message }); }
+});
+router.post('/admin/tokens/settings', auth, adminOnly, companyAction(async req => { await tokens.setSettings(req.body); }));
+router.post('/admin/tokens/block', auth, adminOnly, companyAction(async req => {
+  const { username, blocked } = req.body;
+  await tokens.setBlocked(String(username), blocked);
+  return `Админ ${blocked ? 'запретил' : 'разрешил'} игроку ${username} выпускать токены`;
+}, '🪙', postAdminEvent));
+
 // Снимает ордера, выкупает монету у всех держателей по рыночной цене и удаляет
 // её из db.prices. Для компаний не годится: их держатели получают кассу
 // (см. closeCompany в game/companies.js).
@@ -210,6 +226,7 @@ async function buybackAndRemoveAsset(ticker, io, fundingAccount = EXCHANGE_USERN
   const curPrice = priceDoc.price || 0;
   // Снимаем лимитные ордера по монете — резервы возвращаются игрокам до выкупа
   await cancelOrdersForCoin(ticker, io);
+  await tokens.releaseCoin(ticker, io);
   await contracts.releaseCoin(ticker, curPrice, io);
   await alerts.releaseCoin(ticker, io);
   const wallets = await db.wallets.find({ username: { $ne: fundingAccount } });

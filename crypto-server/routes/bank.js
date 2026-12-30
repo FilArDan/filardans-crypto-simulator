@@ -1,5 +1,5 @@
 /* ===== Банк: переводы, кредиты, местная валюта ===== */
-const { db, getAllCoins, EXCHANGE_USERNAME } = require('../db');
+const { db, EXCHANGE_USERNAME } = require('../db');
 const { priceHistory } = require('../game/bots');
 const { withoutLockedShares } = require('../game/companies');
 const { postEvent, notify } = require('../game/events');
@@ -46,11 +46,11 @@ router.post('/transfer', auth, async (req, res) => {
 // ── КРЕДИТЫ ────────────────────────────────────────────────────────────────────
 router.get('/loan/info', auth, async (req, res) => {
   try {
-    const { computeLoanRate, computeMarginRatio, portfolioValue, MAX_LOAN_RATIO, MARGIN_THRESHOLD, LOAN_ORIGINATION_FEE } = require('../game/bank');
+    const { collateralCoins, computeLoanRate, computeMarginRatio, portfolioValue, MAX_LOAN_RATIO, MARGIN_THRESHOLD, LOAN_ORIGINATION_FEE } = require('../game/bank');
     const rate    = computeLoanRate(priceHistory);
     const wallet  = await db.wallets.findOne({ username: req.session.username });
     const prices  = await getAllPrices();
-    const coins   = await getAllCoins();
+    const coins   = await collateralCoins();
     const portVal = portfolioValue(await withoutLockedShares(wallet), prices, coins);
     const maxLoan = Math.floor(portVal * MAX_LOAN_RATIO);
     const loan    = await db.loans.findOne({ username: req.session.username, paid: { $ne: true } });
@@ -65,10 +65,10 @@ router.post('/loan', auth, async (req, res) => {
     if (!num || num < 100) return res.json({ error: 'Минимум $100' });
     const existing = await db.loans.findOne({ username: req.session.username, paid: { $ne: true } });
     if (existing) return res.json({ error: `Сначала погаси текущий долг ($${existing.due.toFixed(2)})` });
-    const { computeLoanRate, portfolioValue, MAX_LOAN_RATIO, LOAN_ORIGINATION_FEE } = require('../game/bank');
+    const { collateralCoins, computeLoanRate, portfolioValue, MAX_LOAN_RATIO, LOAN_ORIGINATION_FEE } = require('../game/bank');
     const wallet  = await db.wallets.findOne({ username: req.session.username });
     const prices  = await getAllPrices();
-    const coins   = await getAllCoins();
+    const coins   = await collateralCoins();
     const portVal = portfolioValue(await withoutLockedShares(wallet), prices, coins);
     const maxLoan = Math.floor(portVal * MAX_LOAN_RATIO);
     if (num > maxLoan) return res.json({ error: `Максимум $${maxLoan.toLocaleString('ru')} (${MAX_LOAN_RATIO}× портфель $${portVal.toFixed(0)})` });

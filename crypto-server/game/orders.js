@@ -102,7 +102,7 @@ async function settleP2P(bid, ask, qty, execPrice, coin, reserveAccount) {
 
   // Комиссии обеих сторон — маркет-мейкеру этого тикера (бирже или резерву союза)
   await db.wallets.update({ username: reserveAccount }, { $inc: { usd: +(feeBuy + feeSell) } });
-  await shareTradeFee(coin, feeBuy + feeSell);
+  await shareTradeFee(coin, feeBuy + feeSell, [bid.username, ask.username]);
 
   require('./volume').recordTrade(coin, gross);
   await nudgePriceTowardTrade(coin, execPrice, qty);
@@ -124,7 +124,7 @@ async function settleWithExchange(order, qty, execPrice, coin, reserveAccount) {
     await db.wallets.update({ username: reserveAccount },   { $inc: { usd: -(gross - fee), [coin]: +qty } });
   }
 
-  await shareTradeFee(coin, fee);
+  await shareTradeFee(coin, fee, [order.username]);
 
   order.filled += qty;
   order.execUsd = (order.execUsd || 0) + gross;

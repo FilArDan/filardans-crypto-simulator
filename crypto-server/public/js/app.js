@@ -275,7 +275,7 @@ function applyRoute() {
 function updateTitle() {
   if (!currentAsset) { document.title = APP_TITLE; return; }
   const price = prices[currentAsset] || 0;
-  document.title = `${currentAsset} ${fmt(price, price < 1 ? 4 : 2)} — Mothership Crypto`;
+  document.title = `${currentAsset} ${fmt(price, price < 1 ? 4 : 2)} — Orbitra`;
 }
 
 window.addEventListener('hashchange', applyRoute);
@@ -1703,7 +1703,7 @@ document.getElementById('depositForm').addEventListener('submit', async e => {
 let lastContracts = [];
 const contractCards = new Map(); // id → { card, status }
 const CONTRACT_STATUS = {
-  open: 'Свободен', active: 'Выполняется', review: 'Ждёт решения ГМа',
+  open: 'Свободен', active: 'Выполняется', review: 'Ждёт решения администратора',
   done: 'Выполнен', failed: 'Сорван', cancelled: 'Снят',
 };
 const myCompanies = () => lastCompanies.filter(c => c.ownerNation === myUsername);
@@ -1852,7 +1852,7 @@ async function runContractAction(entry) {
     body.amount = supplyAmount(entry);
     if (!(body.amount > 0)) { err.textContent = 'Укажи количество'; return; }
     question = `Сдать ${fmtGoods(body.amount, c.coin)}? Из кассы уйдёт около ${fmtRef(supplyCost(c, body.amount).cost)}.`;
-  } else if (action === 'submit') question = `Сдать работу «${c.title}» на проверку ГМу?`;
+  } else if (action === 'submit') question = `Сдать работу «${c.title}» на проверку администратору?`;
   else if (action === 'cancel')   question = `Снять контракт «${c.title}»? Награда вернётся в кассу.`;
   else return;
   if (!confirm(question)) return;

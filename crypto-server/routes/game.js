@@ -1268,7 +1268,7 @@ router.post('/admin/contract/create', auth, adminOnly, contractRoute(async req =
   createdText(await contracts.createContract(req.body))));
 
 router.post('/admin/contract/resolve', auth, adminOnly, contractRoute(async (req, io) => {
-  await contracts.announce(io, await contracts.resolveContract(req.body.id, req.body.result), 'решение ГМа');
+  await contracts.announce(io, await contracts.resolveContract(req.body.id, req.body.result), 'решение администратора');
 }));
 
 router.post('/contract/create', auth, contractRoute(async req =>
@@ -1288,7 +1288,7 @@ router.post('/contract/supply', auth, contractRoute(async (req, io) => {
 
 router.post('/contract/submit', auth, contractRoute(async req => {
   const c = await contracts.submitContract(req.session.username, req.body.id);
-  return `${c.executor} сдала работу «${c.title}», ждёт решения ГМа`;
+  return `${c.executor} сдала работу «${c.title}», ждёт решения администратора`;
 }));
 
 router.post('/contract/cancel', auth, contractRoute(async (req, io) => {
@@ -1535,7 +1535,7 @@ router.get('/amm/price-history', auth, async (req, res) => {
 
 router.post('/amm/liquidity/add', auth, async (req, res) => {
   try {
-    if (!(await amm.isAmmEnabled())) return res.json({ error: 'AMM-рынок временно отключён ГМом' });
+    if (!(await amm.isAmmEnabled())) return res.json({ error: 'AMM-рынок временно отключён администратором' });
     const { ticker, usdAmt, coinAmt } = req.body;
     const result = await amm.addLiquidity(req.session.username, String(ticker || '').toUpperCase(), usdAmt, coinAmt);
     const wallet = await db.wallets.findOne({ username: req.session.username });
@@ -1548,7 +1548,7 @@ router.post('/amm/liquidity/add', auth, async (req, res) => {
 
 router.post('/amm/liquidity/remove', auth, async (req, res) => {
   try {
-    if (!(await amm.isAmmEnabled())) return res.json({ error: 'AMM-рынок временно отключён ГМом' });
+    if (!(await amm.isAmmEnabled())) return res.json({ error: 'AMM-рынок временно отключён администратором' });
     const { ticker, shares } = req.body;
     const result = await amm.removeLiquidity(req.session.username, String(ticker || '').toUpperCase(), shares);
     const wallet = await db.wallets.findOne({ username: req.session.username });
@@ -1561,7 +1561,7 @@ router.post('/amm/liquidity/remove', auth, async (req, res) => {
 
 router.post('/amm/swap', auth, async (req, res) => {
   try {
-    if (!(await amm.isAmmEnabled())) return res.json({ error: 'AMM-рынок временно отключён ГМом' });
+    if (!(await amm.isAmmEnabled())) return res.json({ error: 'AMM-рынок временно отключён администратором' });
     const { ticker, action } = req.body;
     const clean = String(ticker || '').toUpperCase();
     const result = await amm.swap(req.session.username, clean, action, req.body.amount);
@@ -1618,7 +1618,7 @@ router.delete('/admin/amm/pool/:ticker', auth, adminOnly, async (req, res) => {
         const wallet = await db.wallets.findOne({ username: r.username });
         io.emit('walletUpdate', { username: r.username, wallet });
       }
-      const txt = `🛑 ГМ принудительно удалил AMM-пул ${ticker} — ликвидность возвращена ${refunds.length} держател${refunds.length === 1 ? 'ю' : 'ям'} (${refunds.map(r => `${r.username}: ${r.coinOut.toFixed(4)} ${ticker} + ${r.usdOut.toFixed(2)} USC`).join(', ')})`;
+      const txt = `🛑 Админ принудительно удалил AMM-пул ${ticker} — ликвидность возвращена ${refunds.length} держател${refunds.length === 1 ? 'ю' : 'ям'} (${refunds.map(r => `${r.username}: ${r.coinOut.toFixed(4)} ${ticker} + ${r.usdOut.toFixed(2)} USC`).join(', ')})`;
       const ev = { ts: Date.now(), text: txt };
       await db.events.insert(ev);
       io.emit('newEvent', ev);

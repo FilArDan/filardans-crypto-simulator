@@ -194,9 +194,9 @@ async function submitContract(username, id) {
 // Заказчик-компания может снять контракт, пока его никто не взял
 async function withdrawContract(username, id) {
   const contract = await findContract(id);
-  if (contract.customer === EXCHANGE) throw new Error('Этот контракт может снять только ГМ');
+  if (contract.customer === EXCHANGE) throw new Error('Этот контракт может снять только администратор');
   await findOwnCompany(username, contract.customer);
-  if (contract.status !== 'open') throw new Error('Контракт уже занят, спор решает ГМ');
+  if (contract.status !== 'open') throw new Error('Контракт уже занят, спор решает администратор');
   return closeContract(contract, 'cancelled');
 }
 

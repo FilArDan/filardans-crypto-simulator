@@ -44,7 +44,7 @@ router.post('/admin/company/params', auth, adminOnly, async (req, res) => {
     const io = req.app.get('io');
     // После закрытия заявки на покупку остаются только у тех, у кого есть доступ
     if (visibility === 'private') {
-      const { canTrade } = require('../game/unions');
+      const { canTrade } = require('../../game/unions');
       await cancelOrdersForCoin(company.ticker, io, async o => o.side === 'sell' || (await canTrade(o.username, company.ticker)).ok);
     }
     await postAdminEvent(io, visibility === 'public'  ? `Админ открыл акции ${company.ticker} для всех`

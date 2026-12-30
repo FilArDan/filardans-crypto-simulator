@@ -1,7 +1,7 @@
 /* ===== МИРОВОЙ БАНК — кредитная механика межгосударственного рынка ===== */
 const { db, getAllCoins, EXCHANGE_USERNAME } = require('../db');
 const { postEvent, notify } = require('./events');
-const { quoteTrade } = require('./pricing');
+const { TRADE_FEE, quoteTrade } = require('./pricing');
 const { shareTradeFee } = require('./companies');
 
 // Ставка начисляется каждый тик; в скобках — сколько выходит за час при тике 5 секунд
@@ -10,7 +10,6 @@ const MIN_RATE         = 0.000005; // минимум (0,4%)
 const MAX_RATE         = 0.00008;  // максимум (6%)
 const MAX_LOAN_RATIO   = 2.0;     // максимум займа = 2× национальные активы
 const MARGIN_THRESHOLD = 0.80;    // порог долговой нагрузки → дефолт
-const FEE              = 0.004;   // синхронизировано с TRADE_FEE в game.js
 
 // Комиссия за выдачу кредита (и игрокам, и ботам): удерживается из
 // резерва биржи сразу при выдаче — реальный приток денег в казну,
@@ -106,12 +105,12 @@ async function executeDefault(username, wallet, loanDue, prices, coins, io) {
     const doc = amt > 0 ? await db.prices.findOne({ coin }) : null;
     if (doc && doc.price > 0) {
       const { avgPrice, endPrice } = quoteTrade(doc, amt, 'sell');
-      const coinProceeds = amt * avgPrice * (1 - FEE);
+      const coinProceeds = amt * avgPrice * (1 - TRADE_FEE);
       proceeds += coinProceeds;
       // Монеты переходят к бирже, биржа платит игроку USD (минус комиссия)
       await db.wallets.update({ username },            { $set:  { [coin]: 0 } });
       await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: +amt, usd: -coinProceeds } });
-      await shareTradeFee(coin, amt * avgPrice * FEE);
+      await shareTradeFee(coin, amt * avgPrice * TRADE_FEE);
       await db.prices.update({ coin }, { $set: { price: endPrice } });
       prices[coin] = endPrice;
     }

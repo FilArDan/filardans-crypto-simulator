@@ -8,10 +8,11 @@
  * Раньше влияние считалось логарифмом от размера сделки, и на активе с малым
  * выпуском можно было купить частями, продать разом и забрать деньги биржи.
  *
- * Те же формулы повторены в public/js/app.js для подсказки в форме сделки.
+ * Те же формулы повторены в public/js/player/core.js для подсказки в форме сделки.
  */
 const { DEFAULT_LIQUIDITY } = require('../db');
 
+const TRADE_FEE = 0.004;     // комиссия 0,4% с каждой сделки: и у игроков, и у ботов, и у компаний
 const IMPACT = 1.5;          // покупка 1% выпуска поднимает цену примерно на 1.5%
 const MIN_PRICE = 0.0001;
 const MAX_EXPONENT = 50;     // защита от переполнения, в игре недостижимо
@@ -66,4 +67,4 @@ function clipToBalance(amount, have) {
   return amount > have && amount <= have * 1.001 ? have : amount;
 }
 
-module.exports = { clipToBalance, impactFactor, cleanPrice, quoteTrade, amountForBudget, amountForProceeds, amountToPrice };
+module.exports = { TRADE_FEE, clipToBalance, impactFactor, cleanPrice, quoteTrade, amountForBudget, amountForProceeds, amountToPrice };

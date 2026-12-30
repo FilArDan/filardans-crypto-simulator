@@ -15,9 +15,8 @@
 const { db, getAllCoins, DEFAULT_SPREAD } = require('../db');
 const { postEvent, notify } = require('./events');
 const { shareTradeFee, assertCanSell } = require('./companies');
-const { impactFactor, cleanPrice, quoteTrade, amountForProceeds, amountToPrice, clipToBalance } = require('./pricing');
+const { TRADE_FEE, impactFactor, cleanPrice, quoteTrade, amountForProceeds, amountToPrice, clipToBalance } = require('./pricing');
 
-const TRADE_FEE       = 0.004;   // 0.4% комиссия (синхронизировано с routes/game.js)
 const MAX_OPEN_ORDERS = 20;      // максимум активных ордеров на игрока
 const QTY_EPS         = 1e-9;    // порог «нулевого» остатка по объёму
 
@@ -458,6 +457,5 @@ module.exports = {
   getOrderBook,
   cancelOrdersForCoin,
   cancelOrdersForUser,
-  TRADE_FEE,
   MAX_OPEN_ORDERS,
 };

@@ -9,11 +9,7 @@ const path    = require('path');
 const fs      = require('fs');
 const router  = express.Router();
 const { db }  = require('../db');
-
-function auth(req, res, next) {
-  if (!req.session.username) return res.status(401).json({ error: 'Не авторизован' });
-  next();
-}
+const { auth } = require('./middleware');
 
 const AVATAR_DIR = path.join(__dirname, '..', 'public', 'avatars');
 fs.mkdirSync(AVATAR_DIR, { recursive: true });

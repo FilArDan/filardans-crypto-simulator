@@ -18,9 +18,8 @@
  */
 const { db, EXCHANGE_USERNAME, DEFAULT_SPREAD } = require('../db');
 const { postEvent, notifyOwners } = require('./events');
-const { quoteTrade, clipToBalance } = require('./pricing');
+const { TRADE_FEE, quoteTrade, clipToBalance } = require('./pricing');
 
-const TRADE_FEE    = 0.004;           // как у игроков, см. routes/game.js
 const HOUR_MS      = 3_600_000;
 const MAX_HOURS    = 24 * 30;
 const MAX_REWARD   = 1e12;
@@ -330,7 +329,12 @@ async function listContracts(username) {
   }));
 }
 
+// Строка для ленты о новом контракте
+const createdText = async c =>
+  `Новый контракт «${c.title}»: заказчик — ${await customerName(c)}, награда $${c.reward.toFixed(2)}`;
+
 module.exports = {
+  createdText,
   createContract, takeContract, supplyContract, submitContract, withdrawContract, resolveContract,
   processContracts, announce, buyForCompany, sellStock, releaseCompany, releaseCoin, listContracts, customerName,
 };

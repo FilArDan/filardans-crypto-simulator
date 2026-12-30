@@ -2,14 +2,10 @@
 const express = require('express');
 const router  = express.Router();
 const { db }  = require('../db');
+const { auth } = require('./middleware');
 const { listAlerts, createAlert, deleteAlert } = require('../game/alerts');
 
 const SHOWN = 50;
-
-function auth(req, res, next) {
-  if (!req.session.username) return res.status(401).json({ error: 'Не авторизован' });
-  next();
-}
 
 router.get('/notifications', auth, async (req, res) => {
   try {

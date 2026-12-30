@@ -194,9 +194,7 @@ app.use('/api',  rateLimiter);
 app.use('/auth', rateLimiter);
 
 app.use('/auth', require('./routes/auth'));
-app.use('/api',  require('./routes/game'));
-app.use('/api',  require('./routes/profile'));
-app.use('/api',  require('./routes/notifications'));
+app.use('/api',  require('./routes'));
 
 // ── Пауза ─────────────────────────────────────────────────────────────────────
 let paused = false;

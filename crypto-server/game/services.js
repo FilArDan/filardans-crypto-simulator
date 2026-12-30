@@ -73,7 +73,7 @@ function rivalsOf(company, service, companies) {
 
 // Сколько клиентов придёт за час. Спрос делится по числу мест и привлекательности
 // цены. Дешевле обычного — клиентов больше, дороже — часть мест пустует.
-// Та же формула в public/js/app.js#serviceClients.
+// Та же формула в public/js/player/company.js#serviceClients.
 function clientsFor(service, level, price, rivalsWeight) {
   const seats = service.perHour * level, pull = appeal(price, service);
   const weight = seats * pull;

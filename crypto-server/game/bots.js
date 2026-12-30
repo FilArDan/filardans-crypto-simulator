@@ -2,17 +2,13 @@
 
 const { db, EXCHANGE_USERNAME } = require('../db');
 const { postEvent } = require('./events');
-const { quoteTrade, amountForBudget, impactFactor } = require('./pricing');
+const { TRADE_FEE, quoteTrade, amountForBudget, impactFactor } = require('./pricing');
 const { shareTradeFee } = require('./companies');
 const { isOpenCompany } = require('./unions');
 const { levelOf } = require('./levels');
 
-// Была рассинхронизирована с TRADE_FEE в game.js/orders.js (0.004) — боты
-// торгуют почти на каждом тике и составляют основной объём сделок, поэтому
-// заниженная комиссия здесь была главной причиной вымывания казны биржи.
-const FEE = 0.004;
 // Комиссия, удержанная при продаже, по полученной на руки сумме
-const feeOf = proceeds => proceeds / (1 - FEE) * FEE;
+const feeOf = proceeds => proceeds / (1 - TRADE_FEE) * TRADE_FEE;
 const BOT_EMOJI = { bull: '\uD83D\uDC02', fox: '\uD83E\uDD8A', croc: '\uD83D\uDC0A', fan: '\uD83E\uDD29' };
 const HIST_LEN = 30;
 const priceHistory = {};
@@ -116,7 +112,7 @@ function getAvgPrice(coin, n) {
 // Сделки бота с биржей. Возвращают false, если сделка не состоялась (не хватает
 // денег у бота, монет или денег у биржи). prices обновляется новой ценой.
 async function botBuy(bot, coin, spend, prices) {
-  const cost = spend * (1 + FEE);
+  const cost = spend * (1 + TRADE_FEE);
   if (cost > bot.usd) return false;
   const doc = await db.prices.findOne({ coin });
   if (!doc || !(doc.price > 0)) return false;
@@ -141,7 +137,7 @@ async function botSell(bot, coin, wantAmt, prices) {
   const amt = held - wantAmt < 0.0001 ? held : wantAmt;
   const doc = await db.prices.findOne({ coin });
   if (!(amt > 0) || !doc || !(doc.price > 0)) return false;
-  const proceeds = amt * quoteTrade(doc, amt, 'sell').avgPrice * (1 - FEE);
+  const proceeds = amt * quoteTrade(doc, amt, 'sell').avgPrice * (1 - TRADE_FEE);
 
   // Проверяем резерв USD у биржи — без этого её касса может уйти в минус
   const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
@@ -223,7 +219,7 @@ async function executeBotDefault(botName, bot, loanDue, prices, io) {
     const doc = amt > 0 ? await db.prices.findOne({ coin }) : null;
     if (doc && doc.price > 0) {
       const { avgPrice, endPrice } = quoteTrade(doc, amt, 'sell');
-      const coinProceeds = amt * avgPrice * (1 - FEE);
+      const coinProceeds = amt * avgPrice * (1 - TRADE_FEE);
       proceeds += coinProceeds;
       held[coin] = 0;
       await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: +amt, usd: -coinProceeds } });
@@ -322,7 +318,7 @@ async function forceBotUnfreeze(coin, prices, io) {
   const amt   = biggest.held * FROZEN_UNFREEZE_SELL_FRACTION;
   if (amt <= 0 || price <= 0) return prices[coin];
   const doc = await db.prices.findOne({ coin });
-  const proceeds = amt * quoteTrade(doc, amt, 'sell').avgPrice * (1 - FEE);
+  const proceeds = amt * quoteTrade(doc, amt, 'sell').avgPrice * (1 - TRADE_FEE);
 
   // Как и в обычной продаже бота — не уводим кассу биржи в минус.
   const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });

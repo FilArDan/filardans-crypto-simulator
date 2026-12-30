@@ -1,9 +1,10 @@
 const { db, getAllCoins, EXCHANGE_USERNAME } = require('../db');
-const { updatePriceHistory, botTick, priceHistory, getBotStats, forceBotUnfreeze } = require('./bots');
+const { updatePriceHistory, botTick, priceHistory, forceBotUnfreeze } = require('./bots');
 const { accrueInterest } = require('./bank');
 const { getMarketStats } = require('./marketStats');
 const { hasConfirmedNoVolume } = require('./volume');
 const { quoteTrade } = require('./pricing');
+const { emitPlayersUpdate } = require('./live');
 const { swingOf, levelOf, nextLevel } = require('./levels');
 
 function roundPrice(p) {
@@ -11,38 +12,6 @@ function roundPrice(p) {
   if (p >= 10)   return Math.round(p * 1000)  / 1000;
   if (p >= 0.1)  return Math.round(p * 10000) / 10000;
   return           Math.round(p * 100000)     / 100000;
-}
-
-async function emitPlayersUpdate(io, currentPrices) {
-  try {
-    const allWallets = await db.wallets.find({ username: { $ne: 'admin' } });
-    const allUsers    = await db.users.find({});
-    const profileByUsername = {};
-    allUsers.forEach(u => {
-      profileByUsername[u.username] = {
-        displayName: u.displayName || u.username,
-        avatarUrl:   u.avatarPath ? `/avatars/${u.avatarPath}` : null,
-      };
-    });
-    const players = allWallets
-      .filter(w => w.username !== EXCHANGE_USERNAME && !w.username.startsWith('UNION_'))
-      .map(w => ({
-        username: w.username,
-        usd: w.usd,
-        coins: w,
-        isBot: false,
-        ...(profileByUsername[w.username] || { displayName: w.username, avatarUrl: null }),
-      }));
-    const bots = (await getBotStats(currentPrices)).map(b => ({
-      username: b.username,
-      usd:      b.usd,
-      coins:    b.coins || {},
-      isBot:    true,
-      total:    b.total,
-    }));
-    players.push(...bots);
-    io.emit('playersUpdate', players);
-  } catch (_) {}
 }
 
 // Сохраняет историю торгового цикла (безограничная история котировок)

@@ -2675,9 +2675,9 @@ socket.on('coinsUpdated', ({ coins }) => {
 });
 
 // ── ТЕМА: кнопка в меню и переключатель в профиле ────────────────────────────
-// Текущую тему читаем с <html>: её ставит ещё скрипт в index.html
+// Сохранённую тему до отрисовки ставит theme.js
 function setTheme(theme) {
-  document.documentElement.setAttribute('data-theme', theme);
+  setPageTheme(theme);
   try { localStorage.setItem('theme', theme); } catch (_) {}
   syncTheme();
   if (currentAsset) createChartInstance(); // цвета графиков берутся из темы
@@ -2685,13 +2685,13 @@ function setTheme(theme) {
   if (isShown('ammView')) loadDexChart();
 }
 function syncTheme() {
-  const theme = document.documentElement.getAttribute('data-theme');
+  const theme = pageTheme();
   document.getElementById('themeBtn').textContent = theme === 'dark' ? 'Светлая тема' : 'Тёмная тема';
   document.querySelectorAll('[data-set-theme]').forEach(b => b.classList.toggle('on', b.dataset.setTheme === theme));
 }
 syncTheme();
 document.getElementById('themeBtn').addEventListener('click', () =>
-  setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'));
+  setTheme(pageTheme() === 'dark' ? 'light' : 'dark'));
 document.querySelectorAll('[data-set-theme]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.setTheme)));
 
 // ── ПРОВЕРКА СЕССИИ ───────────────────────────────────────────────────────────

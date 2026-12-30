@@ -61,11 +61,11 @@ window.addEventListener('hashchange', openSection);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') show(false); });
 
   const theme  = document.getElementById('themeBtn');
-  const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+  const isDark = () => pageTheme() === 'dark';
   const label  = () => { theme.textContent = isDark() ? 'Светлая тема' : 'Тёмная тема'; };
   theme.addEventListener('click', () => {
     const next = isDark() ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
+    setPageTheme(next);
     try { localStorage.setItem('theme', next); } catch (_) {}
     label();
   });

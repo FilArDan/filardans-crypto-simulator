@@ -6,16 +6,11 @@
   <script src="/js/lang-en.js"></script>
   <script src="/js/i18n.js"></script>
   <title>Mothership Crypto — Биржа будущего</title>
-  <script>
-    // Применяем сохранённую тему ДО отрисовки страницы — иначе будет виден
-    // мигание неверной темой (сначала дефолтная тёмная, потом смена на light).
-    try {
-      const savedTheme = localStorage.getItem('theme');
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        document.documentElement.setAttribute('data-theme', savedTheme);
-      }
-    } catch (_) {}
-  </script>
+  <meta name="theme-color" content="#0b0d10">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <script src="/js/theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">

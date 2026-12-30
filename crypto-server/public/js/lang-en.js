@@ -335,7 +335,7 @@ const LANG_EN = {
   'Расходы в час': 'Costs per hour',
   'Сырьё в час': 'Raw materials per hour',
   'Прибыль в час по рынку': 'Hourly profit at market prices',
-  'Следующая партия': 'Next batch',
+  'Партия через': 'Next batch in',
   'Прошлая партия': 'Last batch',
   'Купить на склад': 'Buy into stock',
   'Построить за {}': 'Build for {}',

@@ -1572,10 +1572,11 @@ function renderPlant(c) {
     ['Расходы в час', fmtRef(p.unitCost * output)],
     ['Сырьё в час', inputs.map(([coin, amount]) => fmtGoods(amount, coin)).join(', ')],
     ['Прибыль в час по рынку', `<span class="${profit < 0 ? 'dn' : 'up'}">${fmtRef(profit)}</span>`],
-    ['Следующая партия', p.level && p.producing && new Date(p.nextAt).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })],
+    ['Партия через', p.level && p.producing && '<span id="plantTimer"></span>'],
     ['Прошлая партия', p.lastRun && fmtGoods(p.lastRun.made, p.resource)],
     ['Что помешало', p.lastRun?.reason && `<span class="dn">${escapeAttr(p.lastRun.reason)}</span>`],
   ]));
+  renderPlantTimer();
   document.getElementById('plantOwner').classList.toggle('hidden', c.ownerNation !== myUsername);
   const build = document.getElementById('plantBuild'), toggle = document.getElementById('plantToggle');
   build.classList.toggle('hidden', p.nextCost === null);
@@ -1583,6 +1584,21 @@ function renderPlant(c) {
   toggle.classList.toggle('hidden', !p.level);
   toggle.textContent = p.producing ? 'Остановить' : 'Запустить';
 }
+
+// Обратный отсчёт до партии. Её выпускает ближайший тик после нуля,
+// поэтому на нуле переспрашиваем сервер, пока не придёт новый срок.
+let batchAskedAt = 0;
+function renderPlantTimer() {
+  const el = document.getElementById('plantTimer'), plant = openedCompany()?.plant;
+  if (!el || !plant) return;
+  const left = Math.max(0, Math.ceil((plant.nextAt - Date.now()) / 1000));
+  el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  if (left === 0 && Date.now() - batchAskedAt > 5000) {
+    batchAskedAt = Date.now();
+    refreshCompanies().catch(() => {});
+  }
+}
+setInterval(renderPlantTimer, 1000);
 
 async function plantAction(question, path, body) {
   const err = document.getElementById('plantError');

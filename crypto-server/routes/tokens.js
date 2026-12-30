@@ -1,5 +1,5 @@
 /* ===== Токены игроков: условия и выпуск (правила — в game/tokens.js) ===== */
-const { getAllCoins } = require('../db');
+const { db, getAllCoins } = require('../db');
 const tokens = require('../game/tokens');
 const { postEvent } = require('../game/events');
 const { getAllPrices, emitPlayersUpdate, emitBankUpdate } = require('../game/live');
@@ -15,11 +15,12 @@ router.get('/tokens', auth, async (req, res) => {
 router.post('/tokens/launch', auth, async (req, res) => {
   try {
     const { username } = req.session;
-    const { ticker, name } = await tokens.launchToken(username, req.body);
+    const { ticker, name, paid } = await tokens.launchToken(username, req.body);
     const io = req.app.get('io');
-    await postEvent(io, `🪙 ${username} выпустил токен «${name}» (${ticker})`);
+    await postEvent(io, `🪙 ${username} выпустил токен «${name}» (${ticker}), заплатив $${paid.toFixed(2)}`);
     io.emit('priceUpdate', await getAllPrices());
     io.emit('coinsUpdated', { coins: await getAllCoins() });
+    io.emit('walletUpdate', { username, wallet: await db.wallets.findOne({ username }) });
     await emitPlayersUpdate(io);
     await emitBankUpdate(io);
     res.json({ ok: true, ticker });

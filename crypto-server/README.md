@@ -22,7 +22,7 @@ bash scripts/set-password.sh WARDEN   # сменить пароль админа
 | Тик рынка | `market` | `admin/control` | |
 | Цена: влияние сделок и комиссия, уровни | `pricing`, `levels` | `admin/coins` | |
 | История, объёмы, статистика | `marketHistory`, `volume`, `marketStats` | `market` | `market`, `asset` |
-| Токены игроков | `tokens` | `tokens`, `admin/coins` | `tokens` |
+| Мемтокены | `tokens` | `tokens`, `admin/coins` | `tokens` |
 | Сделки и лимитные ордера | `orders`, `pricing` | `trade` | `trade` |
 | DEX | `amm` | `dex`, `admin/dex` | `dex` |
 | Кредиты, переводы, валюта игрока | `bank` | `bank`, `admin/players` | `bank` |

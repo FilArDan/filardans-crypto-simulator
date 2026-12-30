@@ -11,7 +11,7 @@ async function loadTokens() {
   if (currentAsset) renderAssetHeader();
 }
 
-// Строка над списком на вкладке «Токены игроков»
+// Строка над списком на вкладке «Мемтокены»
 function renderTokenBar() {
   const shown = !!tokenInfo && currentMarket === PLAYER_MARKET;
   document.getElementById('tokenBar').classList.toggle('hidden', !shown);
@@ -28,17 +28,21 @@ function renderTokenBar() {
 
 function updateTokenHint() {
   if (!tokenInfo) return;
-  const { limits, nextFee, playerShare, botShare, dayCap } = tokenInfo;
-  const field = document.getElementById('tokenForm').elements;
-  const cap   = (parseFloat(field.price.value) || 0) * (parseFloat(field.supply.value) || 0);
-  const wrong = cap < limits.minCap || cap > limits.maxCap;
-  document.getElementById('tokenHint').textContent = cap > 0
-    ? `Капитализация ${fmtRef(cap, 0)}${wrong ? `, а должна быть от ${fmtRef(limits.minCap, 0)} до ${fmtRef(limits.maxCap, 0)}` : ''}.`
-    : `Цена, умноженная на тираж, должна быть от ${fmtRef(limits.minCap, 0)} до ${fmtRef(limits.maxCap, 0)}.`;
-  document.getElementById('tokenHint').classList.toggle('dn', cap > 0 && wrong);
+  const { limits, minPay, maxPay, playerShare, botShare, dayCap } = tokenInfo;
+  const field  = document.getElementById('tokenForm').elements;
+  const supply = parseFloat(field.supply.value) || 0, paid = parseFloat(field.amount.value) || 0;
+  const price  = supply > 0 ? paid / supply : 0;
+  const wrong  = price < limits.minPrice || price > limits.maxPrice;
+  field.amount.min = minPay;
+  field.amount.max = maxPay;
+  field.amount.placeholder = minPay;
+  document.getElementById('tokenHint').textContent = price > 0
+    ? `Цена одного токена: ${fmtRef(price, priceDecimals(price))}${wrong ? `, а должна быть от ${fmtRef(limits.minPrice)} до ${fmtRef(limits.maxPrice, 0)}` : ''}.`
+    : `Заплатить можно от ${fmtRef(minPay, 0)} до ${fmtRef(maxPay, 0)}.`;
+  document.getElementById('tokenHint').classList.toggle('dn', price > 0 && wrong);
   document.getElementById('tokenTerms').textContent =
-    `Вы получаете ${fmtAmount(playerShare)}% с чужих сделок игроков и ${fmtAmount(botShare)}% со сделок ботов, но не больше ${fmtRef(dayCap, 0)} в день. Деньги приходят раз в час.`;
-  document.getElementById('tokenSubmit').textContent = `Выпустить за ${fmtRef(nextFee, 0)}`;
+    `Ещё вы получаете ${fmtAmount(playerShare)}% с чужих сделок игроков и ${fmtAmount(botShare)}% со сделок ботов, но не больше ${fmtRef(dayCap, 0)} в день. Деньги приходят раз в час.`;
+  document.getElementById('tokenSubmit').textContent = paid > 0 ? `Выпустить за ${fmtRef(paid)}` : 'Выпустить токен';
 }
 
 document.getElementById('tokenOpen').addEventListener('click', () => {
@@ -51,7 +55,8 @@ document.getElementById('tokenForm').addEventListener('submit', async e => {
   e.preventDefault();
   const form = e.target, err = document.getElementById('tokenError'), btn = document.getElementById('tokenSubmit');
   err.textContent = '';
-  btn.disabled = true; // двойное нажатие не должно списать сбор дважды
+  if (!confirm(`Выпустить токен за ${fmtRef(form.elements.amount.value)}? Если сразу продать весь тираж бирже, вернётся примерно половина.`)) return;
+  btn.disabled = true; // двойное нажатие не должно выпустить токен дважды
   try {
     const res = await api('POST', '/api/tokens/launch', Object.fromEntries(new FormData(form)));
     if (res.error) { err.textContent = res.error; return; }

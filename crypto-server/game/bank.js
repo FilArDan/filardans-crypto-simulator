@@ -1,7 +1,7 @@
 /* ===== МИРОВОЙ БАНК — кредитная механика межгосударственного рынка ===== */
 const { db, getAllCoins, EXCHANGE_USERNAME } = require('../db');
 const { postEvent, notify } = require('./events');
-const { TRADE_FEE, quoteTrade } = require('./pricing');
+const { TRADE_FEE, quoteTrade, afterTrade } = require('./pricing');
 const { shareTradeFee } = require('./companies');
 
 // Ставка начисляется каждый тик; в скобках — сколько выходит за час при тике 5 секунд
@@ -118,7 +118,7 @@ async function executeDefault(username, wallet, loanDue, prices, coins, io) {
       await db.wallets.update({ username },            { $set:  { [coin]: 0 } });
       await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: +amt, usd: -coinProceeds } });
       await shareTradeFee(coin, amt * avgPrice * TRADE_FEE, [username]);
-      await db.prices.update({ coin }, { $set: { price: endPrice } });
+      await db.prices.update({ coin }, { $set: afterTrade(doc, endPrice) });
       prices[coin] = endPrice;
     }
   }

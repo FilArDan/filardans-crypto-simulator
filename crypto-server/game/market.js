@@ -3,7 +3,7 @@ const { updatePriceHistory, botTick, priceHistory, forceBotUnfreeze } = require(
 const { accrueInterest } = require('./bank');
 const { getMarketStats } = require('./marketStats');
 const { hasConfirmedNoVolume } = require('./volume');
-const { quoteTrade } = require('./pricing');
+const { quoteTrade, afterTrade } = require('./pricing');
 const { emitPlayersUpdate } = require('./live');
 const { swingOf, levelOf, nextLevel } = require('./levels');
 
@@ -205,7 +205,7 @@ async function applyTradePressure(coin, amount, action) {
   const doc = await db.prices.findOne({ coin });
   if (!doc) return 0;
   const { endPrice } = quoteTrade(doc, amount, action);
-  await db.prices.update({ coin }, { $set: { price: endPrice } });
+  await db.prices.update({ coin }, { $set: afterTrade(doc, endPrice) });
   return endPrice;
 }
 

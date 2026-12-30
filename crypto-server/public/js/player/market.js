@@ -34,7 +34,7 @@ function computeMarkets() {
 
   const markets = [{ id: 'TOKENS', name: 'Токены', assets: tokens }];
   if (stocks.length) markets.push({ id: 'STOCKS', name: 'Акции', assets: stocks });
-  if (playerTokens.length || tokenInfo?.enabled) markets.push({ id: PLAYER_MARKET, name: 'Токены игроков', assets: playerTokens });
+  if (playerTokens.length || tokenInfo?.enabled) markets.push({ id: PLAYER_MARKET, name: 'Мемтокены', assets: playerTokens });
   if (goods.length) markets.push({ id: 'RESOURCES', name: 'Ресурсы', assets: goods });
 
   // У союза своего тикера/токена нет — это просто группа доступа, вкладка
@@ -126,7 +126,7 @@ function renderAssetList() {
   const market = markets.find(m => m.id === currentMarket) || markets[0];
   if (!market.assets.length) {
     body.innerHTML = `<tr><td colspan="10" class="table-empty">${market.id === 'FAVORITES'
-      ? 'Отметьте актив звёздочкой, и он появится здесь' : market.id === PLAYER_MARKET ? 'Токенов игроков пока нет. Выпустите первый!' : 'На этом рынке пока нет активов'}</td></tr>`;
+      ? 'Отметьте актив звёздочкой, и он появится здесь' : market.id === PLAYER_MARKET ? 'Мемтокенов пока нет. Выпустите первый!' : 'На этом рынке пока нет активов'}</td></tr>`;
     return;
   }
 

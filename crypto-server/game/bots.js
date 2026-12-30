@@ -2,7 +2,7 @@
 
 const { db, EXCHANGE_USERNAME } = require('../db');
 const { postEvent } = require('./events');
-const { TRADE_FEE, quoteTrade, amountForBudget, impactFactor } = require('./pricing');
+const { TRADE_FEE, quoteTrade, afterTrade, amountForBudget, impactFactor } = require('./pricing');
 const { shareTradeFee } = require('./companies');
 const { isOpenCompany } = require('./unions');
 const { levelOf } = require('./levels');
@@ -29,18 +29,22 @@ const EXCHANGE_FLOOR = 0.5;
 // На столько продажа лишнего сдвигает цену за тик. Цена при этом тянется к
 // базовой (market.js), поэтому опускается максимум примерно на 10% ниже неё.
 const RETURN_IMPACT = 0.0002;
+const TOKEN_BITE = 0.1; // какую часть доступного запаса токена игрока бот берёт за раз
 
 // Сколько должно оставаться на бирже; для обычных монет 0. company — запись из
-// db.companies, если тикер — компания.
-function exchangeFloor(doc, company) {
+// db.companies, если тикер — компания, creatorHeld — сколько токена у его создателя.
+function exchangeFloor(doc, company, creatorHeld = 0) {
   const supply = doc.supply || 0;
   if (doc.production) return Math.max(0, supply - (doc.vaultRemaining || 0)) * EXCHANGE_FLOOR;
-  if (doc.playerToken) return supply * EXCHANGE_FLOOR;
+  if (doc.playerToken) return Math.max(0, supply - creatorHeld) * EXCHANGE_FLOOR;
   if (!company) return 0;
   // Из закрытой компании боты выходят полностью
   if (!isOpenCompany(company) && !(company.unionCodes || []).length) return supply;
   return supply * (1 - (company.statePct || 0) / 100) * EXCHANGE_FLOOR;
 }
+
+const creatorHeldOf = async doc =>
+  (doc.creator && (await db.wallets.findOne({ username: doc.creator }))?.[doc.coin]) || 0;
 
 // Какую долю своего запаса каждый бот продаёт за этот тик: { OIL: 0.0003 }
 async function excessReturns(bots) {
@@ -48,7 +52,7 @@ async function excessReturns(bots) {
   const companies = new Map((await db.companies.find({})).map(c => [c.ticker, c]));
   const shares = {};
   for (const doc of await db.prices.find({})) {
-    const missing = exchangeFloor(doc, companies.get(doc.coin)) - (exch?.[doc.coin] || 0);
+    const missing = exchangeFloor(doc, companies.get(doc.coin), await creatorHeldOf(doc)) - (exch?.[doc.coin] || 0);
     const held    = bots.reduce((sum, b) => sum + (b.held?.[doc.coin] || 0), 0);
     const k       = impactFactor(doc);
     if (missing > 0 && held > 0 && k > 0)
@@ -113,14 +117,22 @@ function getAvgPrice(coin, n) {
 // Сделки бота с биржей. Возвращают false, если сделка не состоялась (не хватает
 // денег у бота, монет или денег у биржи). prices обновляется новой ценой.
 async function botBuy(bot, coin, spend, prices) {
-  const cost = spend * (1 + TRADE_FEE);
-  if (cost > bot.usd) return false;
   const doc = await db.prices.findOne({ coin });
   if (!doc || !(doc.price > 0)) return false;
-  const amt = amountForBudget(doc, spend);
+  let amt = amountForBudget(doc, spend);
 
   const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-  if (!exchWallet || (exchWallet[coin] || 0) - exchangeFloor(doc, await db.companies.findOne({ ticker: coin })) < amt) return false;
+  if (!exchWallet) return false;
+  const free = (exchWallet[coin] || 0) - exchangeFloor(doc, await db.companies.findOne({ ticker: coin }), await creatorHeldOf(doc));
+  // Токен игрока бывает мал для богатого бота: тогда бот берёт только часть
+  if (doc.playerToken && amt > free * TOKEN_BITE) {
+    amt = free * TOKEN_BITE;
+    if (!(amt > 0)) return false;
+    spend = amt * quoteTrade(doc, amt, 'buy').avgPrice;
+    if (spend < 1) return false;
+  }
+  const cost = spend * (1 + TRADE_FEE);
+  if (cost > bot.usd || free < amt) return false;
 
   const prevTotal = (bot.held[coin] || 0) * (bot.avgP[coin] || 0);
   bot.usd -= cost;
@@ -225,7 +237,7 @@ async function executeBotDefault(botName, bot, loanDue, prices, io) {
       held[coin] = 0;
       await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { [coin]: +amt, usd: -coinProceeds } });
       await shareTradeFee(coin, feeOf(coinProceeds));
-      await db.prices.update({ coin }, { $set: { price: endPrice } });
+      await db.prices.update({ coin }, { $set: afterTrade(doc, endPrice) });
       prices[coin] = endPrice;
     }
   }

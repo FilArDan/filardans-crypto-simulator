@@ -1,19 +1,20 @@
-/* ===== ТОКЕНЫ ИГРОКОВ =====
+/* ===== МЕМТОКЕНЫ (ТОКЕНЫ ИГРОКОВ) =====
  *
- * Игрок платит бирже сбор и выпускает свой токен. Это обычная монета, у
- * документа которой в db.prices есть:
- *   playerToken: true, creator: 'имя' (null, если игрока удалили),
+ * Игрок покупает у биржи весь тираж разом: сам решает, сколько будет токенов и
+ * сколько он за них платит. Это обычная монета, у документа которой в db.prices есть:
+ *   playerToken: true, creator: 'имя' (null, если игрока удалили), paid — оплата,
  *   royalty: { day, today, total, pending, paidAt }
+ * Чтобы токеном начали торговать, создатель продаёт часть бирже или другим игрокам.
  *
  * Чтобы токен не стал станком для денег:
- *  — весь тираж лежит на бирже, создатель покупает его наравне со всеми;
- *  — создатель получает часть комиссии, которую биржа уже взяла, и только с
- *    чужих сделок. С ботов намного меньше: они наторговывают миллионы в день;
- *  — токены игроков не считаются залогом (bank.js#collateralCoins), иначе под
- *    разогнанную цену можно было бы занять;
- *  — базовая цена немного отличается от начальной, поэтому создатель не знает
- *    заранее, куда её потянет;
- *  — боты не выкупают больше половины тиража (bots.js#exchangeFloor).
+ *  — сделки сдвигают и базовую цену (pricing.js#afterTrade): продав весь тираж
+ *    бирже, создатель вернёт около половины оплаты, а не будет продавать по
+ *    восстановившейся цене;
+ *  — сделки между игроками цену не двигают (orders.js);
+ *  — токены игроков не считаются залогом (bank.js#collateralCoins);
+ *  — создатель получает долю комиссии только с чужих сделок, с ботов намного
+ *    меньше: они наторговывают миллионы в день;
+ *  — боты не выкупают больше половины того, что продал создатель (bots.js#exchangeFloor).
  */
 const { db, COINS, getAllCoins, clearHoldings, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
 const { TRADE_FEE } = require('./pricing');
@@ -26,11 +27,12 @@ const HOUR_MS = 3_600_000;
 const DAY_MS  = 24 * HOUR_MS;
 
 // playerShare и botShare — доля от суммы сделки в процентах
-const DEFAULTS = { enabled: true, limit: 2, fee: 5000, playerShare: 0.1, botShare: 0.003, dayCap: 1000 };
+const DEFAULTS = { enabled: true, limit: 2, minPay: 10_000, maxPay: 10_000_000, playerShare: 0.1, botShare: 0.003, dayCap: 1000 };
 const MAX_SHARE = TRADE_FEE * 100; // больше самой комиссии отдать нельзя
 const FIELDS = [
   ['limit',       1, 20,        'токенов на игрока'],
-  ['fee',         0, 1e12,      'сбор за первый токен'],
+  ['minPay',      100, 1e12,    'наименьшая оплата'],
+  ['maxPay',      100, 1e12,    'наибольшая оплата'],
   ['playerShare', 0, MAX_SHARE, 'доля со сделок игроков'],
   ['botShare',    0, MAX_SHARE, 'доля со сделок ботов'],
   ['dayCap',      0, 1e12,      'предел дохода в день'],
@@ -41,8 +43,7 @@ const CHARACTERS = {
   normal: { vol: 0.045, swing: 0.5 },
   wild:   { vol: 0.09,  swing: 1 },
 };
-// При такой капитализации рынок не пустеет от одной покупки и не бездонный
-const LIMITS = { minPrice: 0.01, maxPrice: 100_000, minSupply: 1000, maxSupply: 1e9, minCap: 100_000, maxCap: 10_000_000 };
+const LIMITS = { minPrice: 0.01, maxPrice: 1_000_000, minSupply: 1000, maxSupply: 1e9 };
 
 // ── Настройки ГМа ────────────────────────────────────────────────────────────
 async function getSettings() {
@@ -54,6 +55,7 @@ async function setSettings(body) {
   const value = { enabled: !!body.enabled };
   for (const [key, min, max, label] of FIELDS) value[key] = numberFrom(body[key], min, max, label);
   value.limit = Math.floor(value.limit);
+  if (value.maxPay < value.minPay) throw new Error('Наибольшая оплата меньше наименьшей');
   await db.settings.update({ _id: 'playerTokens' }, { _id: 'playerTokens', value }, { upsert: true });
 }
 
@@ -68,14 +70,12 @@ async function describe() {
 
 // ── Выпуск ───────────────────────────────────────────────────────────────────
 const tokensOf = username => db.prices.find({ playerToken: true, creator: username });
-// Каждый следующий токен вдвое дороже
-const launchFee = (settings, count) => settings.fee * 2 ** count;
 
 async function playerInfo(username) {
   const [settings, mine, user] = await Promise.all([getSettings(), tokensOf(username), db.users.findOne({ username })]);
   const day = dayOf(Date.now());
   return {
-    ...settings, limits: LIMITS, count: mine.length, nextFee: launchFee(settings, mine.length), blocked: !!user?.tokensBlocked,
+    ...settings, limits: LIMITS, count: mine.length, blocked: !!user?.tokensBlocked,
     mine: mine.map(d => ({ ticker: d.coin, today: d.royalty?.day === day ? d.royalty.today : 0, total: d.royalty?.total || 0 })),
   };
 }
@@ -93,34 +93,34 @@ async function launchToken(username, body) {
   const ticker = checkTicker(body.ticker);
   const character = Object.hasOwn(CHARACTERS, body.character) ? CHARACTERS[body.character] : null;
   if (!character) throw new Error('Выбери характер токена');
-  const price  = numberFrom(body.price,  LIMITS.minPrice,  LIMITS.maxPrice,  'начальная цена');
   const supply = Math.floor(numberFrom(body.supply, LIMITS.minSupply, LIMITS.maxSupply, 'тираж'));
-  if (!(price * supply >= LIMITS.minCap && price * supply <= LIMITS.maxCap))
-    throw new Error(`Цена, умноженная на тираж, должна быть от $${LIMITS.minCap} до $${LIMITS.maxCap}`);
+  const paid   = numberFrom(body.amount, settings.minPay, settings.maxPay, 'оплата');
+  const price  = paid / supply;
+  if (!(price >= LIMITS.minPrice && price <= LIMITS.maxPrice))
+    throw new Error(`Цена одного токена должна быть от $${LIMITS.minPrice} до $${LIMITS.maxPrice}`);
 
   // Базовые монеты могли удалить, но при запуске сервера они появятся снова
   if (RESERVED.has(ticker) || COINS.includes(ticker) || (await getAllCoins()).includes(ticker)
     || await db.companyApplications.findOne({ ticker, status: 'pending' })) throw new Error(`Тикер ${ticker} уже занят`);
   if (Object.values(await getAssetNames()).some(n => n.toLowerCase() === name.toLowerCase())) throw new Error(`Название «${name}» уже занято`);
 
-  const fee = launchFee(settings, count);
+  // Токены не залог, поэтому заём, потраченный на них, сразу кончился бы маржин-коллом
+  if (await db.loans.findOne({ username, paid: { $ne: true } })) throw new Error('Сначала погаси кредит');
   const usd = (await db.wallets.findOne({ username }))?.usd || 0;
-  if (usd < fee) throw new Error(`Недостаточно USD: нужно $${fee.toFixed(2)}, есть $${usd.toFixed(2)}`);
+  if (usd < paid) throw new Error(`Недостаточно USD: нужно $${paid.toFixed(2)}, есть $${usd.toFixed(2)}`);
 
   const now = Date.now();
-  const basePrice = price * Math.exp((Math.random() - 0.5) * Math.log1p(character.swing));
-  await db.wallets.update({ username }, { $inc: { usd: -fee } });
-  await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: +fee } });
   await clearHoldings(ticker);
-  await db.wallets.update({ username: EXCHANGE_USERNAME }, { $set: { [ticker]: supply } });
+  await db.wallets.update({ username }, { $inc: { usd: -paid }, $set: { [ticker]: supply } });
+  await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: +paid } });
   await db.customCoins.insert({ ticker, name, createdAt: now });
   await db.priceHistory.insert({ coin: ticker, price, ts: now });
   await db.prices.insert({
-    coin: ticker, price, basePrice, supply, ...character, drift: 0, liquidity: 1, vaultRemaining: 0,
+    coin: ticker, price, basePrice: price, supply, paid, ...character, drift: 0, liquidity: 1, vaultRemaining: 0,
     icon: sanitizeIconUrl(body.icon), playerToken: true, creator: username,
     royalty: { day: dayOf(now), today: 0, total: 0, pending: 0, paidAt: now },
   });
-  return { ticker, name, fee };
+  return { ticker, name, paid };
 }
 
 // ── Доля создателя ───────────────────────────────────────────────────────────

@@ -71,6 +71,7 @@ async function persistOrder(order) {
 async function nudgePriceTowardTrade(coin, execPrice, qty) {
   const doc = await db.prices.findOne({ coin });
   if (!doc || !doc.supply || doc.supply <= 0 || !doc.price || !(execPrice > 0)) return;
+  if (doc.playerToken) return; // создатель с другом разогнали бы цену и продали весь тираж бирже
   const diff = execPrice - doc.price;
   if (diff === 0) return;
 

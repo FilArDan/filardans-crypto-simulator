@@ -37,6 +37,13 @@ function quoteTrade(doc, amount, side) {
   return { avgPrice: doc.price * factor, endPrice: cleanPrice(doc.price * Math.exp(x)) };
 }
 
+// Что записать в db.prices после сделки. Обычную монету потом тянет обратно к
+// базовой цене, а у токена игрока сделка сдвигает и её: его цену держит только
+// спрос. Поэтому за весь тираж биржа не отдаст больше, чем получила при выпуске
+function afterTrade(doc, endPrice) {
+  return doc.playerToken ? { price: endPrice, basePrice: doc.basePrice * endPrice / doc.price } : { price: endPrice };
+}
+
 // Сколько монет можно купить на budget (без спреда и комиссии)
 function amountForBudget(doc, budget) {
   const k = impactFactor(doc);
@@ -67,4 +74,4 @@ function clipToBalance(amount, have) {
   return amount > have && amount <= have * 1.001 ? have : amount;
 }
 
-module.exports = { TRADE_FEE, clipToBalance, impactFactor, cleanPrice, quoteTrade, amountForBudget, amountForProceeds, amountToPrice };
+module.exports = { TRADE_FEE, clipToBalance, impactFactor, cleanPrice, quoteTrade, afterTrade, amountForBudget, amountForProceeds, amountToPrice };

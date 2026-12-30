@@ -448,7 +448,7 @@ dialogForm('botDialog',    values => api('POST', '/api/admin/bot/create', values
 })();
 
 // ── МОНЕТЫ, АКЦИИ И РЕСУРСЫ ──────────────────────────────────────────────────
-const ASSET_TYPES = { token: 'Токены', company: 'Акции', player: 'Токены игроков', resource: 'Ресурсы' };
+const ASSET_TYPES = { token: 'Токены', company: 'Акции', player: 'Мемтокены', resource: 'Ресурсы' };
 const companyOf   = ticker => allCompanies.find(c => c.ticker === ticker);
 const resourceOf  = ticker => allResources.find(r => r.ticker === ticker);
 const assetType   = ticker => (companyOf(ticker) ? 'company' : resourceOf(ticker) ? 'resource' : coinMeta[ticker]?.playerToken ? 'player' : 'token');
@@ -497,7 +497,7 @@ document.querySelector('#coinDialog [name=ticker]').addEventListener('input', e 
 });
 DIALOG_PREPARE.tokensDialog = form => {
   form.elements.enabled.value = playerTokens.enabled ? '1' : '';
-  for (const key of ['limit', 'fee', 'playerShare', 'botShare', 'dayCap']) form.elements[key].value = playerTokens[key];
+  for (const key of ['limit', 'minPay', 'maxPay', 'playerShare', 'botShare', 'dayCap']) form.elements[key].value = playerTokens[key];
 };
 dialogForm('tokensDialog', values => api('POST', '/api/admin/tokens/settings', values), loadAdminData);
 dialogForm('coinDialog', v => api('POST', '/api/admin/coin/create', { ...v, vol: v.vol / 100, drift: v.drift / 100 }), loadAdminData);

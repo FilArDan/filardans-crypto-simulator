@@ -25,6 +25,7 @@ const { getMarketStats } = require('../game/marketStats');
 const { allSparklines, getCandles } = require('../game/marketHistory');
 const amm = require('../game/amm');
 const { quoteTrade, impactFactor, clipToBalance } = require('../game/pricing');
+const { swingOf, levelOf, MAX_SWING } = require('../game/levels');
 const { withMoneyLock } = require('../game/lock');
 const registration = require('../game/registration');
 const founding = require('../game/founding');
@@ -56,15 +57,6 @@ async function getAllPrices() {
   const docs = await db.prices.find({});
   const obj  = {};
   docs.forEach(d => { obj[d.coin] = d.price; });
-  return obj;
-}
-
-// Базовая (справочная) цена каждого актива — используется на клиенте только
-// для расчёта % изменения в списке активов, на сам матчинг не влияет.
-async function getBasePrices() {
-  const docs = await db.prices.find({});
-  const obj  = {};
-  docs.forEach(d => { obj[d.coin] = d.basePrice != null ? d.basePrice : d.price; });
   return obj;
 }
 
@@ -201,7 +193,6 @@ router.get('/holders', auth, async (req, res) => {
 router.get('/state', auth, async (req, res) => {
   try {
     const prices     = await getAllPrices();
-    const basePrices = await getBasePrices();
     const spreads    = await getSpreads();
     const priceImpacts = await getPriceImpacts();
     const wallet     = await db.wallets.findOne({ username: req.session.username });
@@ -247,7 +238,7 @@ router.get('/state', auth, async (req, res) => {
     const marketStats    = await getMarketStats();
 
     res.json({
-      prices, basePrices, spreads, priceImpacts, wallet, loans, events, players, coins: allCoins, paused,
+      prices, spreads, priceImpacts, wallet, loans, events, players, coins: allCoins, paused,
       tradeFee: TRADE_FEE,
       openOrders:  orders.open.length,
       lockedUsd:   orders.lockedUsd,
@@ -891,6 +882,8 @@ router.get('/admin/coins', auth, adminOnly, async (req, res) => {
         price:     d.price,
         basePrice: d.basePrice,
         vol:       d.vol,
+        swing:     swingOf(d),
+        level:     levelOf(d),
         drift:     d.drift,
         supply:    d.supply,
         spread:    d.spread > 0 ? d.spread : DEFAULT_SPREAD,
@@ -909,7 +902,7 @@ router.get('/admin/coins', auth, adminOnly, async (req, res) => {
 
 router.post('/admin/coin/params', auth, adminOnly, async (req, res) => {
   try {
-    const { coin, vol, drift, supply, basePrice, spread, liquidity, icon } = req.body;
+    const { coin, vol, drift, supply, basePrice, spread, liquidity, swing, icon } = req.body;
     const allCoins = await getAllCoins();
     if (!allCoins.includes(coin)) return res.json({ error: 'Неизвестная монета' });
     const doc   = await db.prices.findOne({ coin });
@@ -919,6 +912,7 @@ router.post('/admin/coin/params', auth, adminOnly, async (req, res) => {
     if (basePrice != null) patch.basePrice = Math.max(0.0001, parseFloat(basePrice));
     if (spread    != null) patch.spread    = Math.max(0, Math.min(0.20, parseFloat(spread)));
     if (liquidity != null) patch.liquidity = Math.max(0.05, Math.min(20, parseFloat(liquidity)));
+    if (swing     != null) patch.swing     = Math.max(0, Math.min(MAX_SWING, parseFloat(swing) || 0));
     if (icon      != null) patch.icon      = sanitizeIconUrl(icon);
     if (supply != null && parseFloat(supply) > 0) {
       const oldMcap   = doc.price * (doc.supply || 1);
@@ -954,6 +948,7 @@ router.post('/admin/coin/params', auth, adminOnly, async (req, res) => {
     if (patch.supply    != null) parts.push(`supply=${patch.supply.toLocaleString('ru')}`);
     if (patch.spread    != null) parts.push(`спред=±${(patch.spread*100).toFixed(2)}%`);
     if (patch.liquidity != null) parts.push(`ликвидность=×${patch.liquidity}`);
+    if (patch.swing     != null) parts.push(`размах уровня=${(patch.swing*100).toFixed(0)}%`);
     if (patch.basePrice != null) parts.push(`базовая цена=$${patch.basePrice}`);
     const ev = { ts: Date.now(), text: `Админ изменил параметры ${coin}${parts.length ? `: ${parts.join(', ')}` : ''}` };
     await db.events.insert(ev);

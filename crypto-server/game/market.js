@@ -4,6 +4,7 @@ const { accrueInterest } = require('./bank');
 const { getMarketStats } = require('./marketStats');
 const { hasConfirmedNoVolume } = require('./volume');
 const { quoteTrade } = require('./pricing');
+const { swingOf, levelOf, nextLevel } = require('./levels');
 
 function roundPrice(p) {
   if (p >= 1000) return Math.round(p * 100)   / 100;
@@ -77,6 +78,13 @@ const VOL_MAX_MULT       = 3;
 // а сильно уменьшаем его.
 const DEAD_MARKET_NOISE_MULT = 0.12;
 
+// К чему и как сильно тянет цену. Монеты с меняющимся уровнем (levels.js)
+// держатся за него крепче и дрожат слабее, иначе уровней не было бы видно.
+// Акции и монеты с размахом 0 медленно возвращаются к базовой цене.
+const LEVEL_PULL = 0.01;
+const LEVEL_NOISE_MULT = 0.5;
+const BASE_PULL = 0.002;
+
 // Полная монополизация актива — на бирже больше нечего продавать (резерв
 // биржи == 0): весь circulating supply уже разошёлся по игрокам/ботам, не
 // важно, одному покупателю или группе (вместе они держат все 100%). Новому
@@ -112,6 +120,7 @@ async function isMonopolized(coin) {
 async function tick(io) {
   const coins  = await getAllCoins();
   const prices = {};
+  const companies = new Set((await db.companies.find({})).map(c => c.ticker));
 
   for (const coin of coins) {
     const doc = await db.prices.findOne({ coin });
@@ -134,6 +143,7 @@ async function tick(io) {
     const baseVol = doc.vol       || 0.04;  // базовая нестабильность (задаётся ГМом)
     const drift   = doc.drift     || 0;     // тренд развития
     const base    = doc.basePrice || doc.price; // базовая стоимость
+    const level   = !companies.has(coin) && swingOf(doc) > 0 ? nextLevel(doc) : null;
 
     const prevVolState = doc.volState > 0 ? doc.volState : baseVol;
     // "Истинный" шум — независим от того, торговали активом или нет. Именно
@@ -142,11 +152,13 @@ async function tick(io) {
     // схлопывался бы к минимуму, и подавление на следующих тиках множилось
     // само на себя (рынок "устаканивался" гораздо сильнее заложенных 12%).
     const rawNoise = (Math.random() - 0.5) * prevVolState;
-    const noiseMult = hasConfirmedNoVolume(coin) ? DEAD_MARKET_NOISE_MULT : 1;
+    const noiseMult = hasConfirmedNoVolume(coin) ? DEAD_MARKET_NOISE_MULT : level ? LEVEL_NOISE_MULT : 1;
     const appliedNoise = rawNoise * noiseMult;
     const momentum = (doc.momentum || 0) * MOMENTUM + appliedNoise * (1 - MOMENTUM);
 
-    const pull  = (base - doc.price) / base * 0.002;
+    const pull  = level
+      ? Math.log(levelOf({ ...doc, level }) / doc.price) * LEVEL_PULL
+      : (base - doc.price) / base * BASE_PULL;
     const newPrice = Math.max(0.0001, roundPrice(doc.price * (1 + momentum + drift + pull)));
 
     const shock = Math.abs(rawNoise);
@@ -154,7 +166,7 @@ async function tick(io) {
       + (baseVol * 0.4 + shock * VOL_SHOCK_GAIN) * (1 - VOL_CLUSTER_DECAY);
     nextVolState = Math.min(Math.max(nextVolState, baseVol * VOL_MIN_MULT), baseVol * VOL_MAX_MULT);
 
-    await db.prices.update({ coin }, { $set: { price: newPrice, momentum, volState: nextVolState } });
+    await db.prices.update({ coin }, { $set: { price: newPrice, momentum, volState: nextVolState, level } });
     prices[coin] = newPrice;
   }
 

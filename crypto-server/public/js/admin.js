@@ -836,7 +836,8 @@ const personTabs = {
 const assetTabs = {
   params: a => `<form class="trade-form" data-act="params">
       <div class="g2">
-        ${field('Базовая цена ($)', 'basePrice', a.meta.basePrice, { attrs: 'min="0.0001" required', hint: 'К ней цена понемногу возвращается сама.' })}
+        ${field('Базовая цена ($)', 'basePrice', a.meta.basePrice, { attrs: 'min="0.0001" required', hint: a.company ? 'К ней цена понемногу возвращается сама.' : 'Вокруг неё цена меняет уровень.' })}
+        ${a.company ? '' : field('Размах уровня (%)', 'swing', pct(a.meta.swing), { attrs: 'min="0" max="300" required', hint: 'Как далеко уровень уходит от базовой цены, 0 — не меняется.' })}
         ${field('Ликвидность', 'liquidity', a.meta.liquidity, { attrs: 'min="0.05" max="20" required', hint: 'Чем больше, тем слабее сделки двигают цену.' })}
         ${field('Волатильность (%)', 'vol', pct(a.meta.vol), { attrs: 'min="0.5" max="30" required', hint: 'Чем больше, тем сильнее цена скачет сама по себе.' })}
         ${field('Спред (%)', 'spread', pct(a.meta.spread), { attrs: 'min="0.01" max="20" required', hint: 'На столько покупка дороже цены, а продажа дешевле.' })}
@@ -988,9 +989,12 @@ const LIVE_HINTS = {
     if (!form.elements.liquidity) return '';
     const spend  = 10000;
     const growth = Math.expm1(1.5 / (num('liquidity') * a.meta.supply) * spend / a.price) * 100; // как в game/pricing.js
-    const target = num('basePrice') * (1 + num('drift') / 100 / 0.002); // где тренд уравновесит возврат к базовой цене
     const text   = growth < 0.01 ? 'Покупка на $10 000 почти не сдвинет цену.' : `Покупка на $10 000 поднимет цену примерно на ${fmt(Math.min(growth, 1e6))}%.`;
-    return text + (num('drift') === 0 ? '' : target > 0 ? ` С таким трендом цена со временем придёт к $${fmt(target)}.` : ' С таким трендом цена будет падать почти до нуля.');
+    const base   = num('basePrice'), swing = 1 + num('swing') / 100, drift = num('drift') / 100;
+    // Тренд уравновешивается тягой к уровню или к базовой цене, см. game/market.js
+    if (swing > 1) return `${text} Сейчас цена держится около $${fmt(a.meta.level * Math.exp(drift / 0.01), priceDec(a.ticker))}, уровень ходит от $${fmt(base / swing, priceDec(a.ticker))} до $${fmt(base * swing, priceDec(a.ticker))}.`;
+    const target = base * (1 + drift / 0.002);
+    return text + (drift === 0 ? '' : target > 0 ? ` С таким трендом цена со временем придёт к $${fmt(target)}.` : ' С таким трендом цена будет падать почти до нуля.');
   },
   production: (a, form) => productionHint(form, a.ticker, a.price),
   expand: (a, form) => {
@@ -1020,7 +1024,7 @@ async function saveAssets(form, p) {
 async function saveParams(form, a) {
   const changed = changedValues(form);
   if (!Object.keys(changed).length) return NO_CHANGES;
-  for (const key of ['vol', 'spread', 'drift']) if (key in changed) changed[key] /= 100;
+  for (const key of ['vol', 'spread', 'drift', 'swing']) if (key in changed) changed[key] /= 100;
   return [await api('POST', '/api/admin/coin/params', { coin: a.ticker, ...changed }), 'Сохранено'];
 }
 

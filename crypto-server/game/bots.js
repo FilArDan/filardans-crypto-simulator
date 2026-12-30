@@ -4,6 +4,7 @@ const { db, EXCHANGE_USERNAME } = require('../db');
 const { quoteTrade, amountForBudget, impactFactor } = require('./pricing');
 const { shareTradeFee } = require('./companies');
 const { isOpenCompany } = require('./unions');
+const { levelOf } = require('./levels');
 
 // Была рассинхронизирована с TRADE_FEE в game.js/orders.js (0.004) — боты
 // торгуют почти на каждом тике и составляют основной объём сделок, поэтому
@@ -15,9 +16,11 @@ const BOT_EMOJI = { bull: '\uD83D\uDC02', fox: '\uD83E\uDD8A', croc: '\uD83D\uDC
 const HIST_LEN = 30;
 const priceHistory = {};
 
-async function getBasePrice(coin) {
+// Обычная цена монеты: дешевле неё боты считают покупку выгодной. Это нынешний
+// уровень, а не базовая цена, иначе боты тянули бы цену назад после его смены.
+async function getUsualPrice(coin) {
   const doc = await db.prices.findOne({ coin });
-  return (doc && (doc.basePrice || doc.price)) || null;
+  return doc ? levelOf(doc) : null;
 }
 
 // ── Ресурсы и акции: боты не скупают рынок ───────────────────────────────────
@@ -350,7 +353,7 @@ async function bullTick(bot, coins, prices) {
   const price = prices[coin];
   if (!price) return;
   const avgLong = getAvgPrice(coin, 20) || price;
-  const base = await getBasePrice(coin);
+  const base = await getUsualPrice(coin);
   const roll = Math.random();
 
   const belowAvg  = price < avgLong * 0.98;
@@ -381,7 +384,7 @@ async function foxTick(bot, coins, prices) {
   const price = prices[coin];
   if (!price) return;
   const avgLong = getAvgPrice(coin, 20) || price;
-  const base = await getBasePrice(coin);
+  const base = await getUsualPrice(coin);
   const roll = Math.random();
 
   const belowAvg  = price < avgLong * 0.97;
@@ -422,7 +425,7 @@ async function crocTick(bot, coins, prices) {
   if (!bot.target)        bot.target        = {};
   if (!bot.target[coin])  bot.target[coin]  = 1.25 + Math.random() * 0.20;
 
-  const base = await getBasePrice(coin);
+  const base = await getUsualPrice(coin);
 
   const belowBase    = base && price < base * 0.75;
   const buyChance    = belowBase ? 0.85 : 0.65;

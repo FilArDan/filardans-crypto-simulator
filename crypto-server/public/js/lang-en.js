@@ -12,7 +12,6 @@ const LANG_EN = {
   // ── Вход и шапка ──
   'Mothership Crypto — Биржа будущего': 'Mothership Crypto — Exchange of the Future',
   'Биржа будущего': 'Exchange of the Future',
-  'Логотип': 'Logo',
   'Имя игрока': 'Player name',
   'Ваше имя': 'Your name',
   'Пароль': 'Password',

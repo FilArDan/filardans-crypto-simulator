@@ -3,9 +3,10 @@ const { db, getAllCoins, EXCHANGE_USERNAME } = require('../db');
 const { quoteTrade } = require('./pricing');
 const { shareTradeFee } = require('./companies');
 
-const BASE_RATE        = 0.002;   // 0.2%/цикл базовая ключевая ставка
-const MIN_RATE         = 0.0005;  // 0.05%/цикл минимум
-const MAX_RATE         = 0.008;   // 0.8%/цикл максимум
+// Ставка начисляется каждый тик; в скобках — сколько выходит за час при тике 5 секунд
+const BASE_RATE        = 0.00002;  // базовая (1,5%)
+const MIN_RATE         = 0.000005; // минимум (0,4%)
+const MAX_RATE         = 0.00008;  // максимум (6%)
 const MAX_LOAN_RATIO   = 2.0;     // максимум займа = 2× национальные активы
 const MARGIN_THRESHOLD = 0.80;    // порог долговой нагрузки → дефолт
 const FEE              = 0.004;   // синхронизировано с TRADE_FEE в game.js
@@ -147,6 +148,7 @@ async function executeDefault(username, wallet, loanDue, prices, coins, io) {
 }
 
 module.exports = {
+  BASE_RATE,
   accrueInterest,
   computeLoanRate,
   computeMarginRatio,

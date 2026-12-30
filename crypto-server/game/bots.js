@@ -167,7 +167,6 @@ function botPortfolioValue(bot, prices) {
 
 // ── Кредиты ботов ─────────────────────────────────────────────────────────────
 // Константы: максимальный кредит и минимальный порог USD для запроса
-const BOT_LOAN_RATE      = 0.002;  // 0.2% долга в тик (выше, чем у игрока)
 const BOT_MIN_USD_THRESH = 50;     // ниже этого порога бот рассматривает кредит
 const BOT_LOAN_MULT      = 2;      // берёт до 2× текущего USD (но не более MAX) — было 3×
 const BOT_LOAN_MAX       = 3000;   // максимальный размер кредита бота — было 5000
@@ -195,13 +194,13 @@ async function tryBotLoan(botName, currentUsd, requestAmount) {
   // Выдаём кредит: биржа отдаёт USD боту за вычетом комиссии за выдачу
   // (тот же LOAN_ORIGINATION_FEE, что и у игроков) — due остаётся полной
   // суммой, комиссия оседает в казне сразу.
-  const { LOAN_ORIGINATION_FEE } = require('./bank');
+  const { LOAN_ORIGINATION_FEE, BASE_RATE } = require('./bank');
   const payout = amount - amount * LOAN_ORIGINATION_FEE;
   await db.loans.insert({
     username:  botName,
     principal: amount,
     due:       amount,
-    rate:      BOT_LOAN_RATE,
+    rate:      BASE_RATE,
     ts:        Date.now(),
     paid:      false,
     isBot:     true,
@@ -264,14 +263,13 @@ async function executeBotDefault(botName, bot, loanDue, prices, io) {
  * в принудительный дефолт вместо бесконечно растущего необслуживаемого долга.
  */
 async function accrueBotsInterest(prices, io) {
-  const { MARGIN_THRESHOLD } = require('./bank');
+  const { MARGIN_THRESHOLD, BASE_RATE } = require('./bank');
   // Уже дефолтнутые кредиты пропускаем — иначе проценты продолжали бы капать
   // на списанный долг бота без единого шанса его погасить, и дефолт (с
   // событием в ленту) заново срабатывал бы на каждом тике.
   const botLoans = await db.loans.find({ isBot: true, paid: { $ne: true }, defaulted: { $ne: true } });
   for (const loan of botLoans) {
-    const interest = loan.due * (loan.rate || BOT_LOAN_RATE);
-    const newDue   = loan.due + interest;
+    const newDue = loan.due * (1 + BASE_RATE); // боты всегда платят базовую ставку
     await db.loans.update({ _id: loan._id }, { $set: { due: newDue } });
 
     const botDoc = await db.bots.findOne({ name: loan.username });

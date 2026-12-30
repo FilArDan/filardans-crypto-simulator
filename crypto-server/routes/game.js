@@ -468,7 +468,7 @@ router.post('/loan', auth, async (req, res) => {
     await db.wallets.update({ username: EXCHANGE_USERNAME },    { $inc: { usd: -payout } });
     const updated = await db.wallets.findOne({ username: req.session.username });
     const io = req.app.get('io');
-    const ev = { ts: Date.now(), text: `${req.session.username} взял кредит $${num.toFixed(2)} (на руки $${payout.toFixed(2)}, комиссия $${originationFee.toFixed(2)}, ставка ${(rate * 100).toFixed(3)}%/тик)` };
+    const ev = { ts: Date.now(), text: `${req.session.username} взял кредит $${num.toFixed(2)} (на руки $${payout.toFixed(2)}, комиссия $${originationFee.toFixed(2)}, ставка ${(((1 + rate) ** (3600000 / req.app.get('getTickSpeed')()) - 1) * 100).toFixed(2)}%/час)` };
     await db.events.insert(ev);
     io.emit('newEvent', ev);
     await emitBankUpdate(io);

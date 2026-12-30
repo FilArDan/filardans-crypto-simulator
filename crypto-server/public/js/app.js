@@ -2374,8 +2374,8 @@ const marginNote   = ratio => {
 
 function renderBank() {
   if (!bank || !isShown('bankView')) return;
-  const { loan, rate, maxLoan, portVal, marginRatio, marginThreshold } = bank;
-  const rateText = `${fmt(rate * 100, 3)}%/тик`;
+  const { loan, maxLoan, portVal, marginRatio, marginThreshold } = bank;
+  const rateText = `${fmt(debtAfter(100, 3_600_000) - 100)}%/час`;
   document.getElementById('transferAvail').textContent = fmtRef(lastWallet?.usd || 0);
   document.getElementById('repayForm').classList.toggle('hidden', !loan);
   document.getElementById('loanForm').classList.toggle('hidden', !!loan);

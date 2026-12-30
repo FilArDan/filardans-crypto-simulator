@@ -98,7 +98,7 @@ async function emitBankUpdate(io) {
   try {
     const w = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
     const loans = await db.loans.find({ paid: { $ne: true } });
-    const totalIssued = loans.reduce((s, l) => s + (l.amount || 0), 0);
+    const totalIssued = loans.reduce((s, l) => s + (l.principal || 0), 0);
     const totalDebt   = loans.reduce((s, l) => s + (l.due    || 0), 0);
     if (w) io.emit('bankUpdate', { usd: w.usd || 0, totalIssued, totalDebt });
   } catch(_) {}
@@ -514,7 +514,14 @@ router.get('/admin/players', auth, adminOnly, async (req, res) => {
     const users   = await db.users.find({});
     const displayNames = {};
     users.forEach(u => { if (u.displayName) displayNames[u.username] = u.displayName; });
-    res.json({ wallets, loans, bots, displayNames });
+    // Отложенное в открытые ордера: в кошельке этого уже нет, но оно принадлежит игроку
+    const locked = {};
+    for (const o of await db.orders.find({ status: 'open' })) {
+      const l = locked[o.username] = locked[o.username] || { usd: 0, coins: {} };
+      l.usd += o.lockedUsd || 0;
+      l.coins[o.coin] = (l.coins[o.coin] || 0) + (o.lockedCoin || 0);
+    }
+    res.json({ wallets, loans, bots, displayNames, locked, online: req.app.get('onlinePlayers')() });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 

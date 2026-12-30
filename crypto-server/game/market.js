@@ -208,7 +208,7 @@ async function tick(io) {
     try {
       const exchWallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
       const loans = await db.loans.find({ paid: { $ne: true } });
-      const totalIssued = loans.reduce((s, l) => s + (l.amount || 0), 0);
+      const totalIssued = loans.reduce((s, l) => s + (l.principal || 0), 0);
       const totalDebt   = loans.reduce((s, l) => s + (l.due    || 0), 0);
       if (exchWallet) io.emit('bankUpdate', { usd: exchWallet.usd || 0, totalIssued, totalDebt });
     } catch (_) {}

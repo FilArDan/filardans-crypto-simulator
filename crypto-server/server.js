@@ -22,6 +22,9 @@ const io = new Server(httpServer, {
 const PLAYERS_ROOM = 'players';
 const broadcast = { emit: (event, ...args) => io.to(PLAYERS_ROOM).emit(event, ...args) };
 app.set('io', broadcast);
+// Кто из игроков сейчас держит игру открытой (админ не считается)
+app.set('onlinePlayers', () => [...new Set([...io.sockets.sockets.values()]
+  .map(s => s.request.session).filter(s => s?.role === 'player').map(s => s.username))]);
 
 // Origin ставит сам браузер. Если его нет, это не запрос с чужой страницы.
 function isSameOrigin(req) {

@@ -162,13 +162,8 @@ a.mover:hover .mover-name{color:var(--pri);}
 .leader-total{font-weight:700;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .leader-bar{flex:1;height:6px;background:var(--sf2);border-radius:999px;overflow:hidden;min-width:40px;}
 .leader-bar span{display:block;height:100%;background:var(--pri);border-radius:999px;transition:width .4s;}
-/* .topbar и .topbar-right — шапка админки */
-.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap;}
-.logo-row{display:flex;align-items:center;gap:10px;}
-.logo-row .logo-icon{width:36px;height:36px;}
 h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 .sub{color:var(--mu);font-size:12px;margin-top:1px;}
-.topbar-right{display:flex;align-items:center;gap:8px;}
 #playerName{font-weight:600;font-size:13px;}
 
 /* ===== УВЕДОМЛЕНИЯ ===== */

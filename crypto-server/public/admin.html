@@ -79,44 +79,6 @@
       50%       { opacity: 0.3; }
     }
 
-    /* Боты */
-    .bot-card {
-      background: var(--sf2);
-      border: 1px solid var(--bd);
-      border-radius: 10px;
-      padding: 14px 16px;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      flex-wrap: wrap;
-    }
-    .bot-avatar {
-      font-size: 32px;
-      line-height: 1;
-      flex-shrink: 0;
-    }
-    .bot-info { flex: 1; min-width: 120px; }
-    .bot-name { font-weight: 700; font-size: 15px; }
-    .bot-meta { font-size: 12px; color: var(--mu); margin-top: 2px; }
-    .bot-total { font-size: 13px; font-weight: 600; color: var(--ok); white-space: nowrap; }
-    .preset-btn {
-      padding: 5px 10px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      border: 1.5px solid transparent;
-      background: var(--bg);
-      color: var(--txt);
-      transition: all .15s;
-    }
-    .preset-btn:hover { border-color: var(--pri); color: var(--pri); }
-    .preset-btn.active { background: var(--pri); color: #fff; border-color: var(--pri); }
-    .bot-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .bot-cash-input { width: 90px; }
-    .bots-grid { display: flex; flex-direction: column; gap: 10px; }
-    .preset-group { display: flex; gap: 6px; flex-wrap: wrap; }
-
     /* Параметры монет — карточка на монету вместо тесной таблицы */
     .coin-params-list { display: flex; flex-direction: column; gap: 10px; }
     .coin-card { background: var(--sf2); border: 1px solid var(--bd); border-radius: 10px; overflow: hidden; }
@@ -128,20 +90,6 @@
     .coin-card-title { font-weight: 700; font-size: 15px; min-width: 90px; display: flex; align-items: center; gap: 8px; }
     .coin-icon { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; flex-shrink: 0; background: var(--sf3); }
 
-    /* Дропдаун-меню действий в строке (игроки и т.п.) */
-    .row-menu-wrap { position: relative; display: inline-block; }
-    .row-menu {
-      position: absolute; top: calc(100% + 4px); right: 0; min-width: 170px;
-      background: var(--sf); border: 1px solid var(--bd); border-radius: 10px;
-      box-shadow: var(--sh); z-index: 30; display: flex; flex-direction: column;
-      padding: 6px; gap: 2px;
-    }
-    .row-menu-item {
-      display: block; width: 100%; text-align: left; padding: 8px 10px; border-radius: 6px;
-      background: transparent; border: none; font-size: 13px; cursor: pointer; white-space: nowrap;
-    }
-    .row-menu-item:hover { background: var(--sf2); }
-    .row-menu-danger { color: var(--dan); }
     .coin-card-price { font-variant-numeric: tabular-nums; color: var(--mu); min-width: 90px; }
     .coin-card-quick { display: flex; gap: 12px; font-size: 12px; flex: 1; }
     .coin-card-toggle {
@@ -151,340 +99,241 @@
     .coin-card-toggle:hover { border-color: var(--pri); color: var(--pri); }
     .coin-card-body { padding: 4px 16px 16px; border-top: 1px solid var(--bd); }
 
-    /* Банк */
-    .bank-card {
-      background: color-mix(in oklch, var(--pri) 8%, var(--sf));
-      border: 1px solid color-mix(in oklch, var(--pri) 30%, var(--bd));
-      border-radius: var(--r);
-      box-shadow: var(--sh);
-      padding: 14px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      position: relative;
-      overflow: hidden;
+    /* Меню: группы в шапке, разделы вкладками под ней */
+    .top-nav .side-link { color: inherit; text-decoration: none; position: relative; }
+    .top-nav .side-link.active { color: var(--pri); }
+    .market-nav .market-tab { text-decoration: none; }
+    .market-nav { margin-top: 0; }
+    .nav-badge {
+      display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px;
+      border-radius: 9px; background: var(--dan); color: #fff; font-size: 11px; font-weight: 700; line-height: 1; vertical-align: middle;
     }
-    .bank-card::after {
-      content: '🏦';
-      position: absolute;
-      right: 14px;
-      top: 50%;
-      transform: translateY(-50%);
-      font-size: 28px;
-      opacity: .18;
-    }
-    .bank-card .lbl { color: var(--pri); }
-    .bank-card .val { color: var(--pri); }
-    .bank-issued {
-      font-size: 12px;
-      color: var(--mu);
-      font-variant-numeric: tabular-nums;
-    }
-
-    /* Активы биржи */
-    .exchange-assets-card {
-      background: color-mix(in oklch, var(--ok) 6%, var(--sf));
-      border: 1px solid color-mix(in oklch, var(--ok) 25%, var(--bd));
-      border-radius: var(--r);
-      box-shadow: var(--sh);
-      padding: 16px 18px;
-    }
-    .exchange-assets-card h2 { margin-bottom: 12px; }
-    .assets-summary {
-      display: flex;
-      gap: 24px;
-      flex-wrap: wrap;
-      margin-bottom: 14px;
-      padding-bottom: 12px;
-      border-bottom: 1px solid var(--bd);
-    }
-    .assets-summary .a-item { display: flex; flex-direction: column; gap: 2px; }
-    .assets-summary .a-lbl { font-size: 11px; color: var(--mu); text-transform: uppercase; letter-spacing: .05em; }
-    .assets-summary .a-val { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ok); }
-    .assets-table th { font-size: 11px; }
-    .assets-table td { font-size: 13px; font-variant-numeric: tabular-nums; }
-    .assets-table .coin-cell { display: flex; align-items: center; gap: 6px; }
-    .qty-zero { color: var(--mu); }
-
-    /* Боковое меню */
-    .admin-shell { max-width: 1320px; margin: 0 auto; padding: 16px 20px; display: flex; align-items: flex-start; gap: 22px; }
-    .sidebar { width: 200px; flex-shrink: 0; display: flex; flex-direction: column; gap: 3px; position: sticky; top: 16px; }
-    .side-link {
-      display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
-      padding: 10px 13px; border-radius: 10px; border: 1px solid transparent;
-      background: transparent; color: var(--mu); font-size: 13px; font-weight: 600;
-      transition: background .15s, color .15s;
-    }
-    .side-link .ic { font-size: 16px; line-height: 1; }
-    .side-link:hover { background: var(--sf2); color: var(--txt); }
-    .side-link.active { background: var(--pri); color: #fff; }
-    .admin-main { flex: 1; min-width: 0; }
-    .admin-section[hidden] { display: none; }
+    #adminName { font-size: 13px; font-weight: 600; }
+    .admin-section { margin-top: 16px; }
+    .app-main > .admin-section#section-overview { margin-top: 0; }
     .admin-section > *:first-child { margin-top: 0 !important; }
-    @media (max-width: 860px) {
-      .admin-shell { flex-direction: column; padding: 12px; }
-      .sidebar { width: 100%; flex-direction: row; overflow-x: auto; position: static; padding-bottom: 2px; }
-      .side-link { width: auto; white-space: nowrap; }
+    .admin-section > .card + .card { margin-top: 14px; }
+    .admin-head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+    @media (min-width: 961px) { .top-nav + .admin-head-right { margin-left: 0; } }
+    @media (max-width: 960px) { .side-link .nav-badge { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; } }
+
+    /* Обзор */
+    .admin-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 14px; }
+    .admin-cards .card { display: flex; flex-direction: column; }
+    .admin-cards .btn-row { margin-top: auto; padding-top: 12px; }
+    .admin-cards .big-num { margin-bottom: 4px; }
+    .admin-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 14px; }
+    @media (max-width: 1000px) { .admin-split { grid-template-columns: minmax(0, 1fr); } }
+    .speed-row { display: flex; justify-content: space-between; gap: 10px; margin: 12px 0 6px; font-size: 13px; color: var(--mu); }
+    .speed-row b { color: var(--txt); }
+    #speedSlider { width: 100%; accent-color: var(--pri); }
+    .todo-link { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; color: inherit; font-size: 13px; text-decoration: none; }
+    .todo-link:hover { color: var(--pri); }
+    #adminFeed { max-height: 460px; }
+    .scroll-box { max-height: 460px; overflow-y: auto; }
+
+    /* Списки */
+    .list-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; }
+    .list-bar input[type=search] { width: 260px; }
+    .list-bar .btn { margin-left: auto; }
+    .admin-table td { font-variant-numeric: tabular-nums; }
+    .admin-table :is(th, td):not(.k-name, .k-text) { text-align: right; }
+    .admin-table .coin-text strong { overflow: hidden; text-overflow: ellipsis; }
+    .admin-table .btn-sm { padding: 6px 11px; font-size: 12px; }
+    .k-sum { width: 160px; } .k-pre { width: 160px; } .k-qty { width: 130px; } .k-date { width: 130px; }
+    .k-act { width: 230px; } .k-code { width: 170px; } .k-left { width: 100px; }
+    .asset-row:focus-visible { outline-offset: -2px; }
+    @media (max-width: 1000px) { .k-opt { display: none; } }
+    @media (max-width: 760px) { .k-opt2 { display: none; } .k-sum { width: 130px; } .k-act { width: 130px; } .k-act .btn { display: block; width: 100% !important; margin: 4px 0; } }
+    @media (max-width: 560px) {
+      .k-opt3 { display: none; } .k-sum { width: 118px; } .k-qty { width: 100px; } .k-act { width: 118px; }
+      .list-bar input[type=search] { width: 100%; } .list-bar .btn { margin-left: 0; }
     }
+
+    /* Окно игрока или бота */
+    .person-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 14px 0; }
+    .person-facts div { padding: 8px 10px; border-radius: 8px; background: var(--sf2); }
+    .person-facts dt { font-size: 12px; color: var(--mu); }
+    .person-facts dd { margin: 0; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    #personTabs { overflow-x: auto; scrollbar-width: none; margin-bottom: 14px; }
+    #personTabs button { white-space: nowrap; flex-shrink: 0; margin-bottom: 0; }
+    #personBody { min-height: 220px; }
+    #personBody .hint { margin: 0; }
+    .input-box > span:first-child { min-width: 70px; }
+    .preset-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+    .preset-option { padding: 11px 13px; border: 1px solid var(--bd); border-radius: 10px; background: var(--sf2); text-align: left; font-size: 13px; }
+    .preset-option:hover { background: var(--sf3); }
+    .preset-option.on { border-color: var(--pri); box-shadow: inset 0 0 0 1px var(--pri); }
+    .preset-option span { display: block; margin-top: 2px; color: var(--mu); font-size: 12px; }
+    .ban-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--bd); font-size: 13px; }
+    .danger-zone { margin-top: 18px; padding: 14px; border: 1px solid color-mix(in srgb, var(--dan) 45%, var(--bd)); border-radius: 10px; }
+    .danger-zone p { margin: 4px 0 12px; font-size: 13px; color: var(--mu); }
+    .person-msg { margin-top: 10px; }
   </style>
 </head>
 <body>
-<div class="admin-shell">
-
-  <!-- БОКОВОЕ МЕНЮ -->
-  <nav class="sidebar" id="adminSidebar">
-    <button class="side-link" data-section="overview"><span class="ic">📊</span> Обзор</button>
-    <button class="side-link" data-section="players"><span class="ic">👥</span> Игроки</button>
-    <button class="side-link" data-section="bots"><span class="ic">🤖</span> Боты</button>
-    <button class="side-link" data-section="companies"><span class="ic">🏢</span> Компании <span id="foundingBadge" class="tag-custom" hidden></span></button>
-    <button class="side-link" data-section="resources"><span class="ic">🏭</span> Ресурсы</button>
-    <button class="side-link" data-section="contracts"><span class="ic">📜</span> Контракты</button>
-    <button class="side-link" data-section="unions"><span class="ic">🤝</span> Союзы</button>
-    <button class="side-link" data-section="market"><span class="ic">🎛️</span> Контроль рынка</button>
-    <button class="side-link" data-section="amm"><span class="ic">💧</span> DEX</button>
-    <button class="side-link" data-section="treemap"><span class="ic">🗺️</span> Карта рынка</button>
-  </nav>
-
-  <div class="admin-main">
-
-
-  <!-- TOPBAR -->
-  <div class="topbar">
-    <div class="logo-row">
-      <svg class="logo-icon" viewBox="0 0 64 64" fill="none" aria-label="Логотип" style="color:var(--pri)">
-        <circle cx="32" cy="32" r="28" stroke="currentColor" stroke-width="4"/>
-        <path d="M22 36c2.8 3.8 7 6 11.5 6 7.2 0 12.5-4.8 12.5-11 0-6.6-5.6-11-13.8-11H28" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-        <path d="M42 28c-2.4-3.6-6.4-6-10.7-6-7 0-12.3 4.6-12.3 10.6 0 2.2.8 4.2 2.2 5.9" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-        <line x1="32" y1="16" x2="32" y2="48" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+<header class="app-header">
+  <div class="app-header-in">
+    <a class="brand" href="#/overview" aria-label="Mothership Crypto — Админ">
+      <svg class="logo-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <circle cx="32" cy="32" r="28" stroke="var(--pri)" stroke-width="4"/>
+        <path d="M22 36c2.8 3.8 7 6 11.5 6 7.2 0 12.5-4.8 12.5-11 0-6.6-5.6-11-13.8-11H28" stroke="var(--pri)" stroke-width="4" stroke-linecap="round"/>
+        <path d="M42 28c-2.4-3.6-6.4-6-10.7-6-7 0-12.3 4.6-12.3 10.6 0 2.2.8 4.2 2.2 5.9" stroke="var(--pri)" stroke-width="4" stroke-linecap="round"/>
+        <line x1="32" y1="16" x2="32" y2="48" stroke="var(--pri)" stroke-width="4" stroke-linecap="round"/>
       </svg>
-      <div>
-        <h1>Mothership Crypto — Админ</h1>
-        <div class="sub">Авторизован как: <span id="adminName" style="color:var(--pri);font-weight:700">—</span>
-          &nbsp;<span class="badge badge-warn">РЕЖИМ БОГА</span>
+      <span class="brand-name">Mothership Crypto — Админ</span>
+    </a>
+    <!-- Группы разделов; вкладки каждой группы — в .market-nav[data-group] ниже -->
+    <nav class="top-nav">
+      <a class="side-link" data-group="overview" href="#/overview"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-4H3zM13 7h8V3h-8z"/></svg><span>Обзор</span></a>
+      <a class="side-link" data-group="people" href="#/players"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M16 4a4 4 0 0 1 0 8M18 15c2.5.7 4 2.5 4 6"/></svg><span>Люди</span></a>
+      <a class="side-link" data-group="economy" href="#/companies"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5l9-2v18"/><path d="M13 9l7 2v10"/><path d="M2 21h20"/><path d="M8 8v0M8 12v0M8 16v0"/></svg><span>Экономика <span class="nav-badge" id="economyBadge" hidden></span></span></a>
+      <a class="side-link" data-group="market" href="#/market"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Рынок</span></a>
+    </nav>
+    <div class="admin-head-right">
+      <span class="chip bad" id="pauseChip" hidden>Игра на паузе</span>
+      <div class="user-menu-wrap">
+        <button type="button" id="userMenuBtn" class="profile-chip" title="Меню администратора" aria-haspopup="true" aria-expanded="false">
+          <span class="avatar avatar-sm avatar-fallback" id="adminLetter"></span>
+          <span id="adminName">—</span>
+        </button>
+        <div id="userMenu" class="user-menu hidden">
+          <div class="menu-item menu-static"><span>Язык</span><select class="lang-select" aria-label="Язык / Language"></select></div>
+          <button type="button" class="menu-item" id="themeBtn"></button>
+          <button type="button" class="menu-item menu-danger" id="adminLogoutBtn">Выйти</button>
         </div>
       </div>
     </div>
-    <div class="topbar-right">
-      <select class="lang-select" aria-label="Язык / Language"></select>
-      <button class="tbtn" id="themeBtn" aria-label="Сменить тему">☀️</button>
-      <button class="btn btn-secondary btn-sm" id="adminLogoutBtn">Выйти</button>
-    </div>
   </div>
+</header>
+
+<div class="app-main">
+
+  <nav class="market-nav" data-group="people" hidden>
+    <a class="market-tab" href="#/players">Игроки <span class="tab-count" id="playersCount"></span></a>
+    <a class="market-tab" href="#/bots">Боты <span class="tab-count" id="botsCount"></span></a>
+    <a class="market-tab" href="#/loans">Кредиты <span class="tab-count" id="loansCount"></span></a>
+    <a class="market-tab" href="#/invites">Приглашения</a>
+    <a class="market-tab" href="#/unions">Союзы</a>
+  </nav>
+  <nav class="market-nav" data-group="economy" hidden>
+    <a class="market-tab" href="#/companies">Компании <span class="nav-badge" id="foundingBadge" hidden></span></a>
+    <a class="market-tab" href="#/contracts">Контракты <span class="nav-badge" id="reviewBadge" hidden></span></a>
+    <a class="market-tab" href="#/resources">Ресурсы</a>
+  </nav>
+  <nav class="market-nav" data-group="market" hidden>
+    <a class="market-tab" href="#/market">Монеты</a>
+    <a class="market-tab" href="#/amm">DEX</a>
+    <a class="market-tab" href="#/treemap">Карта рынка</a>
+  </nav>
 
 
   <!-- ═══════════════════ ОБЗОР ═══════════════════ -->
   <section class="admin-section" id="section-overview">
+    <div class="admin-cards">
 
-    <!-- STATS -->
-    <div class="stats">
-      <div class="stat">
-        <div class="lbl">Игроки онлайн</div>
-        <div class="val" id="onlineCount">0</div>
-      </div>
-      <div class="stat">
-        <div class="lbl">Всего сделок</div>
-        <div class="val" id="dealCount">0</div>
-      </div>
-      <div class="stat">
-        <div class="lbl">Активных кредитов</div>
-        <div class="val" id="loanCount">0</div>
-      </div>
-      <div class="stat">
-        <div class="lbl">Скорость тика</div>
-        <div class="val" id="tickSpeedStat" style="font-size:clamp(14px,2vw,20px)">25 с</div>
-      </div>
-    </div>
-
-
-    <!-- БАНК -->
-    <div class="bank-card section-gap">
-      <div class="lbl">🏦 Баланс банка (WARDEN)</div>
-      <div class="val" id="bankBalance">$—</div>
-      <div class="bank-issued">Выдано кредитов: <span id="bankIssued">$0.00</span> &nbsp;|&nbsp; Долг к возврату: <span id="bankDebt">$0.00</span></div>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
-        <input type="number" id="bankDeltaInput" class="coin-input" style="width:140px" step="any" placeholder="напр. 5000 или -2000">
-        <button class="btn btn-secondary btn-sm" onclick="applyBankDelta()">Изменить баланс</button>
-        <span id="bankDeltaError" style="color:var(--dan);font-size:12px"></span>
-      </div>
-    </div>
-
-
-    <!-- АКТИВЫ БИРЖИ -->
-    <div class="exchange-assets-card section-gap">
-      <h2>📦 Активы биржи (EXCHANGE)</h2>
-      <div class="assets-summary">
-        <div class="a-item">
-          <span class="a-lbl">USD резерв</span>
-          <span class="a-val" id="exchUsd">$—</span>
+      <section class="card">
+        <h2>Ход игры</h2>
+        <div><span class="pause-status" id="pauseStatus"><span class="pause-dot"></span><span id="pauseStatusText">Игра идёт</span></span></div>
+        <label for="speedSlider" class="speed-row" style="flex-direction:row"><span>Скорость тика</span><b id="speedLabel"></b></label>
+        <input type="range" id="speedSlider" min="500" max="120000" step="500" value="25000">
+        <p class="hint">Во время паузы цены стоят и боты не торгуют, игроки торговать могут.</p>
+        <div class="btn-row">
+          <button class="btn btn-secondary btn-sm" type="button" id="pauseBtn"></button>
+          <button class="btn btn-secondary btn-sm" type="button" id="tickBtn">Обновить цены сейчас</button>
         </div>
-        <div class="a-item">
-          <span class="a-lbl">Монеты (≈USD)</span>
-          <span class="a-val" id="exchCoinValue">$—</span>
-        </div>
-        <div class="a-item">
-          <span class="a-lbl">Всего активов</span>
-          <span class="a-val" id="exchTotal">$—</span>
-        </div>
-      </div>
-      <div style="overflow-x:auto">
-        <table class="assets-table">
-          <thead>
-            <tr>
-              <th>Монета</th>
-              <th style="text-align:right">Запас (qty)</th>
-              <th style="text-align:right">Цена</th>
-              <th style="text-align:right">≈ USD</th>
-            </tr>
-          </thead>
-          <tbody id="exchangeAssetsBody"></tbody>
-        </table>
-      </div>
+      </section>
+
+      <section class="card">
+        <h2>Деньги биржи</h2>
+        <div class="big-num" id="bankBalance">$—</div>
+        <dl class="plain-facts" id="bankFacts"></dl>
+        <div class="btn-row"><button class="btn btn-secondary btn-sm" type="button" data-open="bankDialog">Изменить баланс</button></div>
+      </section>
+
+      <section class="card">
+        <h2>Кредиты</h2>
+        <div class="big-num" id="bankDebt">$—</div>
+        <dl class="plain-facts" id="loanFacts"></dl>
+        <div class="btn-row"><a class="btn btn-secondary btn-sm" href="#/loans" style="text-decoration:none">Все кредиты</a></div>
+      </section>
+
+      <section class="card">
+        <h2>Сейчас в игре</h2>
+        <dl class="plain-facts" id="nowFacts"></dl>
+        <div id="todoList"></div>
+      </section>
+
     </div>
 
-
-    <!-- ЛЕНТА -->
-    <div class="card section-gap">
-      <h2>📋 Лента событий</h2>
-      <div class="feed" id="adminFeed" style="max-height:320px;"></div>
+    <div class="admin-split">
+      <section class="card">
+        <h2>Лента событий</h2>
+        <div class="feed" id="adminFeed"></div>
+      </section>
+      <section class="card">
+        <h2>Активы биржи</h2>
+        <div class="scroll-box">
+          <table class="asset-list-table admin-table">
+            <thead><tr><th class="k-name">Актив</th><th class="k-qty">Запас</th><th class="k-qty k-opt3">Цена</th><th class="k-qty">Стоимость</th></tr></thead>
+            <tbody id="exchangeAssetsBody"></tbody>
+          </table>
+        </div>
+      </section>
     </div>
-
   </section>
 
 
   <!-- ═══════════════════ ИГРОКИ ═══════════════════ -->
   <section class="admin-section" id="section-players" hidden>
-
-    <!-- ПРИГЛАШЕНИЯ -->
-    <div class="card">
-      <h2>🎟️ Приглашения</h2>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
-        <span id="registrationStatus" class="lbl" style="margin:0">Регистрация: …</span>
-        <button class="btn btn-secondary btn-sm" type="button" id="registrationToggle" disabled>…</button>
-      </div>
-      <form id="createInviteForm" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-        <label class="fld" style="margin:0">Сколько игроков
-          <input id="inviteUses" type="number" value="1" min="1" max="100" step="1" style="width:110px" required>
-        </label>
-        <label class="fld" style="margin:0">Срок (дней)
-          <input id="inviteDays" type="number" value="7" min="1" max="365" step="1" style="width:100px" required>
-        </label>
-        <label class="fld" style="margin:0">Стартовый баланс (USC)
-          <input id="inviteUsd" type="number" value="10000" min="0" step="any" style="width:150px" required>
-        </label>
-        <label class="fld" style="margin:0">Заметка
-          <input id="inviteNote" type="text" maxlength="60" placeholder="Для кого" style="width:150px">
-        </label>
-        <button class="btn btn-secondary btn-sm" type="submit" id="createInviteBtn">🎟️ Создать приглашение</button>
-      </form>
-      <div id="inviteError" class="err-msg"></div>
-      <div style="overflow-x:auto">
-        <table>
-          <thead><tr><th>Код</th><th>Состояние</th><th>Осталось</th><th>Баланс</th><th>Действует до</th><th>Кто пришёл</th><th></th></tr></thead>
-          <tbody id="invitesBody"></tbody>
-        </table>
-      </div>
+    <div class="list-bar">
+      <input type="search" id="playerSearch" placeholder="Найти игрока" aria-label="Найти игрока" autocomplete="off">
+      <button class="btn btn-primary btn-sm" type="button" data-open="playerDialog">Создать игрока</button>
     </div>
-
-    <!-- ТАБЛИЦА ИГРОКОВ -->
-    <div class="card section-gap">
-      <h2>👥 Балансы и портфели игроков</h2>
-
-      <!-- Создать игрока -->
-      <div style="margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--bd)">
-        <div style="font-weight:600;font-size:13px;margin-bottom:10px">➕ Создать нового игрока</div>
-        <form id="createPlayerForm" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-          <label class="fld" style="margin:0">
-            Имя
-            <input id="newPlayerName" type="text" maxlength="24" placeholder="Логин" style="width:140px" required>
-          </label>
-          <label class="fld" style="margin:0">
-            Пароль
-            <input id="newPlayerPassword" type="text" maxlength="64" placeholder="Пароль" style="width:140px" required>
-          </label>
-          <label class="fld" style="margin:0">
-            Стартовый USD
-            <input id="newPlayerUsd" type="number" value="10000" min="0" step="100" style="width:110px">
-          </label>
-          <button class="btn btn-secondary btn-sm" type="submit" id="createPlayerBtn">Создать</button>
-        </form>
-      </div>
-
-      <div style="overflow-x:auto">
-        <table id="playersTable">
-          <thead id="playersHead"></thead>
-          <tbody id="adminPlayersBody"></tbody>
-        </table>
-      </div>
-    </div>
-
-
-    <!-- БАЛАНС + КРЕДИТЫ -->
-    <div class="g2 section-gap">
-      <div class="card">
-        <h2>💰 Установить баланс игрока</h2>
-        <form id="setCashForm" style="display:flex;flex-direction:column;gap:10px;">
-          <label class="fld">Игрок
-            <select id="cashUsername"></select>
-          </label>
-          <label class="fld">Сумма (USD)
-            <input id="cashAmount" type="number" value="10000" min="0" />
-          </label>
-          <button class="btn btn-secondary btn-sm" type="submit">Применить</button>
-        </form>
-      </div>
-
-      <div class="card">
-        <h2>💳 Активные кредиты</h2>
-        <table>
-          <thead>
-            <tr><th>Игрок</th><th>Взял</th><th>Долг (×1.08)</th><th>Дата</th><th>Действия</th></tr>
-          </thead>
-          <tbody id="adminLoansBody"></tbody>
-        </table>
-      </div>
-    </div>
-
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-name">Игрок</th><th class="k-sum">Капитал</th><th class="k-sum k-opt3">Наличные</th><th class="k-sum k-opt">Активы</th><th class="k-sum k-opt2">Долг</th></tr></thead>
+      <tbody id="adminPlayersBody"></tbody>
+    </table>
+    <p class="hint">Нажмите на игрока, чтобы изменить баланс, валюту, запреты или пароль. Капитал — наличные и активы вместе с отложенным в ордера, минус долг.</p>
   </section>
 
 
   <!-- ═══════════════════ БОТЫ ═══════════════════ -->
   <section class="admin-section" id="section-bots" hidden>
-
-    <div class="card">
-      <h2>🤖 Управление ботами</h2>
-      <div class="lbl" style="margin-bottom:14px">
-        <b>🐂 Агрессор</b> — торгует крупными объёмами, высокий риск.&nbsp;&nbsp;
-        <b>🦊 Осторожный</b> — редкие небольшие сделки, консервативен.&nbsp;&nbsp;
-        <b>🐊 Накопитель</b> — постепенно накапливает, фиксирует прибыль по целевой цене.
-      </div>
-      <div class="bots-grid" id="botsGrid"><!-- заполняется JS --></div>
-
-      <!-- Создать бота -->
-      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">
-        <div style="font-weight:600;font-size:13px;margin-bottom:10px">➕ Создать нового бота</div>
-        <form id="createBotForm" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-          <label class="fld" style="margin:0">
-            Имя
-            <input id="newBotName" type="text" maxlength="24" placeholder="Торгаш" style="width:120px" required>
-          </label>
-          <label class="fld" style="margin:0">
-            Пресет
-            <select id="newBotType" style="width:140px">
-              <option value="bull">🐂 Агрессор</option>
-              <option value="fox" selected>🦊 Осторожный</option>
-              <option value="croc">🐊 Накопитель</option>
-              <option value="fan">🤩 Фанат</option>
-            </select>
-          </label>
-          <label class="fld" style="margin:0">
-            Стартовый USD
-            <input id="newBotUsd" type="number" value="10000" min="0" step="100" style="width:100px">
-          </label>
-          <button class="btn btn-secondary btn-sm" type="submit" id="createBotBtn">Создать</button>
-        </form>
-      </div>
+    <div class="list-bar">
+      <input type="search" id="botSearch" placeholder="Найти бота" aria-label="Найти бота" autocomplete="off">
+      <button class="btn btn-primary btn-sm" type="button" data-open="botDialog">Создать бота</button>
     </div>
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-name">Бот</th><th class="k-pre k-text k-opt2">Поведение</th><th class="k-sum">Капитал</th><th class="k-sum k-opt3">Наличные</th><th class="k-sum k-opt">Активы</th><th class="k-sum k-opt2">Долг</th></tr></thead>
+      <tbody id="botsBody"></tbody>
+    </table>
+    <p class="hint">Нажмите на бота, чтобы изменить поведение, деньги и активы.</p>
+  </section>
 
+
+  <!-- ═══════════════════ КРЕДИТЫ ═══════════════════ -->
+  <section class="admin-section" id="section-loans" hidden>
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-name">Должник</th><th class="k-sum k-opt3">Взял</th><th class="k-sum">Долг сейчас</th><th class="k-date k-opt2">Когда взял</th><th class="k-act"></th></tr></thead>
+      <tbody id="adminLoansBody"></tbody>
+    </table>
+    <p class="hint">«Погасить» берёт деньги с баланса должника и возвращает бирже. «Списать» прощает долг, балансы не меняются.</p>
+  </section>
+
+
+  <!-- ═══════════════════ ПРИГЛАШЕНИЯ ═══════════════════ -->
+  <section class="admin-section" id="section-invites" hidden>
+    <div class="list-bar">
+      <span class="chip" id="registrationStatus">Регистрация: …</span>
+      <button class="btn btn-secondary btn-sm" type="button" id="registrationToggle" style="margin-left:0" disabled>…</button>
+      <button class="btn btn-primary btn-sm" type="button" data-open="inviteDialog">Создать приглашение</button>
+    </div>
+    <div id="inviteError" class="err-msg" role="alert"></div>
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-code k-text">Код</th><th class="k-name">Кто пришёл</th><th class="k-left k-opt3">Осталось</th><th class="k-qty k-opt2">Баланс</th><th class="k-date k-opt">Действует до</th><th class="k-act"></th></tr></thead>
+      <tbody id="invitesBody"></tbody>
+    </table>
   </section>
 
 
@@ -729,36 +578,8 @@
   <!-- ═══════════════════ КОНТРОЛЬ РЫНКА ═══════════════════ -->
   <section class="admin-section" id="section-market" hidden>
 
-    <!-- ПАУЗА -->
-    <div class="card">
-      <h2>⏸️ Управление игрой</h2>
-      <div class="pause-bar">
-        <div class="pause-status" id="pauseStatus">
-          <span class="pause-dot"></span>
-          <span id="pauseStatusText">Игра идёт</span>
-        </div>
-        <button class="btn btn-dan" id="pauseBtn">⏸️ Пауза</button>
-        <button class="btn btn-secondary" id="resumeBtn" disabled>▶️ Продолжить</button>
-        <span class="lbl" style="margin:0">Во время паузы цены не меняются, боты не торгуют. Сделки игроков по-прежнему доступны.</span>
-      </div>
-    </div>
-
-
-    <!-- СЛАЙДЕР СКОРОСТИ ТИКА -->
-    <div class="card section-gap">
-      <h2>⏱️ Скорость симуляции: <span id="speedLabel" style="color:var(--pri)">25 с/тик</span></h2>
-      <div style="padding:4px 0 8px">
-        <input type="range" id="speedSlider" min="500" max="120000" step="500" value="25000" style="width:100%;">
-      </div>
-      <div style="display:flex;justify-content:space-between;">
-        <span class="lbl" style="margin:0">500 мс (ультрабыстро)</span>
-        <span class="lbl" style="margin:0">2 мин (медленно)</span>
-      </div>
-    </div>
-
-
     <!-- ПАРАМЕТРЫ МОНЕТ -->
-    <div class="card section-gap" id="coinParamsWrap">
+    <div class="card" id="coinParamsWrap">
       <h2>⚙️ Параметры монет</h2>
       <div id="coinParamsBody" class="coin-params-list"></div>
       <div class="lbl" style="margin-top:8px">
@@ -805,12 +626,9 @@
     </div>
 
 
-    <!-- КОТИРОВКИ + ТИК -->
+    <!-- КОТИРОВКИ -->
     <div class="card section-gap">
       <h2>📊 Котировки сейчас</h2>
-      <div style="margin-bottom:14px">
-        <button class="btn btn-secondary" id="tickBtn">🔄 Принудительно обновить цены</button>
-      </div>
       <table>
         <thead>
           <tr><th>Монета</th><th>Цена</th><th>Изм.</th></tr>
@@ -886,25 +704,72 @@
   </section>
 
 
-  </div><!-- /.admin-main -->
-</div><!-- /.admin-shell -->
+</div><!-- /.app-main -->
+
+
+<!-- ═══════════════════ ОКНА ═══════════════════ -->
+<!-- Игрок или бот: содержимое собирает renderPerson() -->
+<dialog id="personDialog" class="quick-buy wide-dialog" aria-labelledby="personName">
+  <div class="qb-head">
+    <div class="coin-cell"><span class="coin-badge" id="personIcon"></span><div class="coin-text"><h2 id="personName"></h2><span class="coin-name" id="personNote"></span></div></div>
+    <button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button>
+  </div>
+  <dl class="person-facts" id="personFacts"></dl>
+  <div class="text-tabs" id="personTabs"></div>
+  <div id="personBody"></div>
+  <div class="person-msg"><div class="err-msg" id="personError" role="alert"></div><div class="trade-done" id="personDone" role="status"></div></div>
+</dialog>
+
+<dialog id="bankDialog" class="quick-buy">
+  <form class="trade-form">
+    <div class="qb-head"><h2>Баланс биржи</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <p class="hint">Из этих денег биржа платит продавцам, выдаёт кредиты и награды.</p>
+    <label class="input-box"><span>Сумма</span><input name="amount" type="number" min="0.01" step="any" placeholder="0" required><span class="input-unit">$</span></label>
+    <div class="err-msg" role="alert"></div>
+    <div class="g2">
+      <button type="submit" class="btn trade-btn-main buy" value="1">Добавить</button>
+      <button type="submit" class="btn trade-btn-main btn-secondary" value="-1">Убавить</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="playerDialog" class="quick-buy">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Новый игрок</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <label class="fld">Имя<input name="username" type="text" maxlength="24" required></label>
+    <label class="fld">Пароль<input name="password" type="text" minlength="8" maxlength="64" placeholder="Не короче 8 символов" autocomplete="off" required></label>
+    <label class="fld">Начальные деньги ($)<input name="startUsd" type="number" value="10000" min="0" step="any" required></label>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Создать игрока</button>
+  </form>
+</dialog>
+
+<dialog id="botDialog" class="quick-buy">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Новый бот</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <label class="fld">Имя<input name="name" type="text" maxlength="24" placeholder="Торгаш" required></label>
+    <label class="fld">Поведение<select name="type"></select></label>
+    <p class="hint" id="botTypeHint"></p>
+    <label class="fld">Начальные деньги ($)<input name="usd" type="number" value="10000" min="0" step="any" required></label>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Создать бота</button>
+  </form>
+</dialog>
+
+<dialog id="inviteDialog" class="quick-buy">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Новое приглашение</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <label class="fld">Сколько игроков могут войти по нему<input name="maxUses" type="number" value="1" min="1" max="100" step="1" required></label>
+    <label class="fld">Срок (дней)<input name="days" type="number" value="7" min="1" max="365" step="1" required></label>
+    <label class="fld">Начальные деньги ($)<input name="startUsd" type="number" value="10000" min="0" step="any" required></label>
+    <label class="fld">Заметка<input name="note" type="text" maxlength="60" placeholder="Для кого"></label>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Создать приглашение</button>
+  </form>
+</dialog>
 
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/js/admin.js"></script>
-<script>
-  (function(){
-    const btn  = document.getElementById('themeBtn');
-    const root = document.documentElement;
-    let theme  = root.getAttribute('data-theme') || 'dark';
-    btn.innerHTML = theme === 'dark' ? '☀️' : '🌙';
-    btn.addEventListener('click', () => {
-      theme = theme === 'dark' ? 'light' : 'dark';
-      root.setAttribute('data-theme', theme);
-      try { localStorage.setItem('theme', theme); } catch (_) {}
-      btn.innerHTML = theme === 'dark' ? '☀️' : '🌙';
-    });
-  })();
-</script>
 </body>
 </html>

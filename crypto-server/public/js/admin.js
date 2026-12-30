@@ -7,7 +7,8 @@ let allDisplayNames = {}; // username -> отображаемое имя, зад
 let allBots    = [];
 let allCurrencies = [];
 let marketStatsData = {}; // ticker -> { marketCap, change1, ... } — для карты рынка
-let dealCount  = 0;
+let lockedByUser = {}; // username -> { usd, coins } — отложено в открытые ордера
+let onlineNames  = [];
 let COINS      = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'];
 const BASE_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'];
 
@@ -24,36 +25,83 @@ const PRESET_INFO = {
   fan:  { label: '🤩 Фанат',       desc: 'Покупает на росте, панически продаёт на развороте' },
 };
 
-// ── БОКОВОЕ МЕНЮ ─────────────────────────────────────────────────────────────
-(function initSidebarNav() {
-  const links    = document.querySelectorAll('.side-link');
-  const sections = document.querySelectorAll('.admin-section');
-  if (!links.length || !sections.length) return;
+// ── МЕНЮ ─────────────────────────────────────────────────────────────────────
+// У каждого раздела свой адрес: #/players → section-players. Вкладки раздела
+// лежат в .market-nav[data-group], группа подсвечивается в шапке.
+function openSection() {
+  const wanted  = location.hash.slice(2);
+  const id      = document.getElementById(`section-${wanted}`) ? wanted : 'overview';
+  const link    = document.querySelector(`.market-tab[href="#/${id}"]`);
+  const group   = link ? link.closest('.market-nav').dataset.group : id;
+  document.querySelectorAll('.admin-section').forEach(s => { s.hidden = s.id !== `section-${id}`; });
+  document.querySelectorAll('.market-nav').forEach(n => { n.hidden = n.dataset.group !== group; });
+  document.querySelectorAll('.market-tab').forEach(t => t.classList.toggle('on', t === link));
+  document.querySelectorAll('.top-nav .side-link').forEach(l => l.classList.toggle('active', l.dataset.group === group));
+  link?.scrollIntoView({ block: 'nearest', inline: 'center' }); // на телефоне вкладки листаются вбок
+  window.scrollTo(0, 0);
+  // У скрытой карты ширина 0, поэтому раскладку считаем, когда раздел уже открыт
+  if (id === 'treemap') renderTreemap();
+}
+window.addEventListener('hashchange', openSection);
+openSection();
 
-  function activate(id) {
-    let matched = false;
-    sections.forEach(s => {
-      const on = s.id === `section-${id}`;
-      s.hidden = !on;
-      if (on) matched = true;
-    });
-    if (!matched) return activate('overview');
-    links.forEach(l => l.classList.toggle('active', l.dataset.section === id));
-    try { localStorage.setItem('adminActiveSection', id); } catch (_) {}
-  }
+(function initUserMenu() {
+  const button = document.getElementById('userMenuBtn');
+  const menu   = document.getElementById('userMenu');
+  const show   = open => { menu.classList.toggle('hidden', !open); button.setAttribute('aria-expanded', open); };
+  button.addEventListener('click', () => show(menu.classList.contains('hidden')));
+  document.addEventListener('click', e => { if (!e.target.closest('.user-menu-wrap')) show(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') show(false); });
 
-  links.forEach(l => l.addEventListener('click', () => {
-    activate(l.dataset.section);
-    // Контейнер карты рынка при hidden имеет ширину 0 (display:none), поэтому
-    // раскладка, посчитанная во время фонового обновления данных, была бы
-    // нулевой — пересчитываем размеры уже после того, как секция стала видимой.
-    if (l.dataset.section === 'treemap') renderTreemap();
-  }));
-
-  let saved = 'overview';
-  try { saved = localStorage.getItem('adminActiveSection') || 'overview'; } catch (_) {}
-  activate(saved);
+  const theme  = document.getElementById('themeBtn');
+  const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+  const label  = () => { theme.textContent = isDark() ? 'Светлая тема' : 'Тёмная тема'; };
+  theme.addEventListener('click', () => {
+    const next = isDark() ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('theme', next); } catch (_) {}
+    label();
+  });
+  label();
 })();
+
+// ── ОКНА ─────────────────────────────────────────────────────────────────────
+// Все окна закрываются крестиком и щелчком мимо, кнопка [data-open] открывает
+document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('click', e => {
+  if (e.target === dialog || e.target.closest('[data-close]')) dialog.close();
+}));
+document.addEventListener('click', e => {
+  const id = e.target.closest('[data-open]')?.dataset.open;
+  if (!id) return;
+  const dialog = document.getElementById(id);
+  dialog.querySelector('.err-msg').textContent = '';
+  dialog.showModal();
+});
+
+// Окно с одной формой: send(поля, кнопка) возвращает ответ сервера. Ошибка
+// остаётся в окне, при успехе форма очищается и окно закрывается.
+function dialogForm(id, send, after) {
+  const dialog = document.getElementById(id);
+  const form   = dialog.querySelector('form');
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const button = e.submitter || form.querySelector('[type=submit]');
+    const error  = form.querySelector('.err-msg');
+    error.textContent = '';
+    button.disabled = true;
+    try {
+      const res = await send(Object.fromEntries(new FormData(form)), button);
+      if (res.error) { error.textContent = res.error; return; }
+      form.reset();
+      dialog.close();
+      await after();
+    } catch (_) {
+      error.textContent = 'Нет связи с сервером';
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
 
 // ── КАРТА РЫНКА (squarified treemap) ────────────────────────────────────────
 // Классический алгоритм Bruls/Huizing/Wijk — на каждом шаге собираем "ряд"
@@ -173,17 +221,60 @@ function fmt(n, dec = 2) {
   });
 }
 
+// Короткая запись миллионов, миллиардов и триллионов
+function fmtCompact(n) {
+  const [div, unit] = [[1e12, ' трлн'], [1e9, ' млрд'], [1e6, ' млн']].find(([d]) => Math.abs(n) >= d) || [1, ''];
+  return fmt(n / div) + unit;
+}
+
 function fmtTime(ts) {
   const t = new Date(ts);
   return t.getHours().toString().padStart(2,'0') + ':' +
          t.getMinutes().toString().padStart(2,'0');
 }
 
-// Юникод-безопасный id для DOM: сохраняет буквы/цифры любого алфавита (кириллица
-// в том числе), вырезает только реально проблемные для id/селекторов символы —
-// иначе разные игроки/боты с именами одной длины (напр. "Игорь" и "Артур")
-// схлопываются в один и тот же id, и элементы начинают путаться местами.
-function safeIdFor(str) { return String(str || '').replace(/[^\p{L}\p{N}]/gu, '_'); }
+function fmtDate(ts) {
+  return new Date(ts).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+// Меняет разметку, только если она стала другой: иначе каждый тик сбрасывал бы
+// наведение и выделение
+const shownHtml = new WeakMap();
+function setHtml(id, html) {
+  const el = document.getElementById(id);
+  if (shownHtml.get(el) === html) return;
+  shownHtml.set(el, html);
+  el.innerHTML = html;
+}
+// Список, который меняется каждый тик: строки остаются на месте, обновляется
+// только их содержимое — выделенная строка и щелчок по ней не теряются
+function setRows(id, rows, empty) {
+  const body = document.getElementById(id);
+  if (!rows.length) { setHtml(id, empty); return; }
+  shownHtml.delete(body);
+  const old = new Map([...body.children].map(tr => [tr.dataset.key, tr]));
+  rows.forEach(({ key, html }, i) => {
+    let tr = old.get(key);
+    if (!tr) {
+      tr = document.createElement('tr');
+      tr.className = 'asset-row';
+      tr.tabIndex = 0;
+      tr.dataset.key = key;
+    }
+    old.delete(key);
+    if (shownHtml.get(tr) !== html) { shownHtml.set(tr, html); tr.innerHTML = html; }
+    if (body.children[i] !== tr) body.insertBefore(tr, body.children[i] || null);
+  });
+  old.forEach(tr => tr.remove());
+  [...body.children].slice(rows.length).forEach(tr => tr.remove());
+}
+const factsHtml = rows => rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
+const emptyRow  = (cols, text) => `<tr><td class="table-empty" colspan="${cols}">${text}</td></tr>`;
+
+function iconHtml(ticker) {
+  const icon = coinMeta[ticker]?.icon;
+  return `<span class="coin-badge">${escapeAttr(ticker.slice(0, 1))}${icon ? `<img src="${escapeAttr(icon)}" alt="" onerror="this.remove()">` : ''}</span>`;
+}
 
 // Не перерисовываем контейнер (regenerate innerHTML), пока в нём есть
 // несохранённая правка — иначе фоновое обновление (дивиденды компаний,
@@ -201,14 +292,13 @@ function markContainerDirty(e) {
     e.currentTarget.dataset.dirty = '1';
   }
 }
-['adminPlayersBody', 'companiesBody', 'coinParamsBody', 'botsGrid', 'unionsBody'].forEach(id => {
+['companiesBody', 'coinParamsBody', 'unionsBody'].forEach(id => {
   const el = document.getElementById(id);
   if (!el) return;
   el.addEventListener('input', markContainerDirty);
   el.addEventListener('change', markContainerDirty);
 });
 
-function coinDec(c)  { return BASE_COINS.includes(c) ? 5 : 3; }
 function priceDec(c) {
   const p = prices[c] || 0;
   if (p >= 10000) return 2;
@@ -218,185 +308,114 @@ function priceDec(c) {
   return 5;
 }
 
-// ── БАНК (EXCHANGE) ───────────────────────────────────────────────────────────
-let exchangeUsd = 0;
+// ── ОБЗОР: деньги биржи, кредиты, что сейчас в игре ──────────────────────────
+let exchange = { usd: 0, coins: 0 }; // деньги биржи и стоимость её активов
+let pending  = { applications: 0, contracts: 0 }; // ждут решения админа
 
-function renderBankCard(usd, totalIssued, totalDebt) {
-  if (usd !== undefined) exchangeUsd = usd;
+function renderOverview() {
+  const sum = key => allLoans.reduce((s, l) => s + (l[key] || 0), 0);
+  setHtml('bankBalance', '$' + fmt(exchange.usd));
+  setHtml('bankFacts', factsHtml([
+    ['Активы', '$' + fmtCompact(exchange.coins)],
+    ['Всего', '$' + fmtCompact(exchange.usd + exchange.coins)],
+  ]));
+  setHtml('bankDebt', '$' + fmt(sum('due')));
+  setHtml('loanFacts', factsHtml([
+    ['Выдано', '$' + fmt(sum('principal'))],
+    ['Должников', allLoans.length],
+  ]));
+  setHtml('nowFacts', factsHtml([
+    ['Игроки в сети', onlineNames.length ? escapeAttr(onlineNames.join(', ')) : 'никого'],
+    ['Оборот за 24 часа', '$' + fmt(Object.values(marketStatsData).reduce((s, m) => s + (m.volume24 || 0), 0))],
+  ]));
+  setHtml('todoList', [
+    ['#/companies', 'Заявки на компании', pending.applications],
+    ['#/contracts', 'Контракты ждут решения', pending.contracts],
+  ].map(([href, label, n]) => `<a class="todo-link" href="${href}"><span>${label}</span>${n ? `<span class="nav-badge">${n}</span>` : '<b>0</b>'}</a>`).join(''));
 
-  // Если значения не переданы явно — рассчитываем из allWallets/allLoans
-  if (usd === undefined) {
-    const exchange = allWallets.find(w => w.username === 'EXCHANGE');
-    if (exchange) exchangeUsd = exchange.usd || 0;
+  for (const [id, n] of [['foundingBadge', pending.applications], ['reviewBadge', pending.contracts], ['economyBadge', pending.applications + pending.contracts]]) {
+    const badge = document.getElementById(id);
+    badge.hidden = !n;
+    badge.textContent = n;
   }
-  const issued = totalIssued !== undefined
-    ? totalIssued
-    : allLoans.reduce((s, l) => s + (l.amount || 0), 0);
-  const debt = totalDebt !== undefined
-    ? totalDebt
-    : allLoans.reduce((s, l) => s + (l.due || 0), 0);
-
-  const elBal    = document.getElementById('bankBalance');
-  const elIssued = document.getElementById('bankIssued');
-  const elDebt   = document.getElementById('bankDebt');
-
-  if (elBal)    elBal.textContent    = '$' + fmt(exchangeUsd);
-  if (elIssued) elIssued.textContent = '$' + fmt(issued);
-  if (elDebt)   elDebt.textContent   = '$' + fmt(debt);
 }
 
-async function applyBankDelta() {
-  const input = document.getElementById('bankDeltaInput');
-  const err   = document.getElementById('bankDeltaError');
-  err.textContent = '';
-  const delta = parseFloat(input.value);
-  if (!Number.isFinite(delta) || delta === 0) { err.textContent = 'Укажи ненулевую сумму'; return; }
-  const res = await api('POST', '/api/admin/bank/balance', { delta });
-  if (res.error) { err.textContent = res.error; return; }
-  input.value = '';
-  renderBankCard(res.usd);
-}
+dialogForm('bankDialog',
+  ({ amount }, button) => api('POST', '/api/admin/bank/balance', { delta: button.value * amount }),
+  loadExchangeAssets);
 
-// ── АКТИВЫ БИРЖИ ─────────────────────────────────────────────────────────────
 async function loadExchangeAssets() {
   const res = await api('GET', '/api/admin/exchange-assets');
   if (res.error) return;
-
-  const elUsd       = document.getElementById('exchUsd');
-  const elCoinValue = document.getElementById('exchCoinValue');
-  const elTotal     = document.getElementById('exchTotal');
-  const tbody       = document.getElementById('exchangeAssetsBody');
-
-  if (elUsd)       elUsd.textContent       = '$' + fmt(res.usd);
-  if (elCoinValue) elCoinValue.textContent = '$' + fmt(res.totalCoinValue);
-  if (elTotal)     elTotal.textContent     = '$' + fmt(res.totalAssets);
-
-  if (!tbody) return;
-
-  if (!res.coinAssets || !res.coinAssets.length) {
-    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--mu);padding:16px">Нет монет</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = res.coinAssets.map(a => {
-    const dec      = priceDec(a.coin);
-    const qtyDec   = BASE_COINS.includes(a.coin) ? 4 : 2;
-    const qtyClass = a.qty <= 0 ? 'qty-zero' : '';
-    return `<tr>
-      <td>
-        <div class="coin-cell">
-          <strong>${a.coin}</strong>
-          <span style="color:var(--mu);font-size:11px">${a.name}</span>
-        </div>
-      </td>
-      <td style="text-align:right" class="${qtyClass}">${fmt(a.qty, qtyDec)}</td>
-      <td style="text-align:right">$${fmt(a.price, dec)}</td>
-      <td style="text-align:right">${a.usdValue > 0 ? '$' + fmt(a.usdValue) : '<span style="color:var(--fa)">—</span>'}</td>
-    </tr>`;
-  }).join('');
+  exchange = { usd: res.usd, coins: res.totalCoinValue };
+  renderOverview();
+  setHtml('exchangeAssetsBody', [...res.coinAssets].sort((a, b) => b.usdValue - a.usdValue).map(a => `<tr>
+    <td class="k-name"><div class="coin-cell">${iconHtml(a.coin)}<span class="coin-text"><strong>${a.coin}</strong><span class="coin-name">${escapeAttr(a.name)}</span></span></div></td>
+    <td>${fmtCompact(a.qty)}</td>
+    <td class="k-opt3">$${fmt(a.price, priceDec(a.coin))}</td>
+    <td>$${fmtCompact(a.usdValue)}</td>
+  </tr>`).join('') || emptyRow(4, 'Нет монет'));
 }
 
 // ── ПАУЗА ────────────────────────────────────────────────────────────────────
+let gamePaused = false;
 function applyPauseState(paused) {
-  const statusEl  = document.getElementById('pauseStatus');
-  const statusTxt = document.getElementById('pauseStatusText');
-  const pauseBtn  = document.getElementById('pauseBtn');
-  const resumeBtn = document.getElementById('resumeBtn');
-  if (!statusEl) return;
-
-  if (paused) {
-    statusEl.classList.add('is-paused');
-    statusTxt.textContent = 'На паузе';
-    pauseBtn.disabled  = true;
-    resumeBtn.disabled = false;
-  } else {
-    statusEl.classList.remove('is-paused');
-    statusTxt.textContent = 'Игра идёт';
-    pauseBtn.disabled  = false;
-    resumeBtn.disabled = true;
-  }
+  gamePaused = paused;
+  document.getElementById('pauseStatus').classList.toggle('is-paused', paused);
+  document.getElementById('pauseStatusText').textContent = paused ? 'На паузе' : 'Игра идёт';
+  document.getElementById('pauseBtn').textContent = paused ? 'Продолжить игру' : 'Поставить на паузу';
+  document.getElementById('pauseChip').hidden = !paused;
 }
+applyPauseState(false);
 
 document.getElementById('pauseBtn').addEventListener('click', async () => {
-  const res = await api('POST', '/api/admin/pause');
+  const pause = !gamePaused;
+  const res = await api('POST', pause ? '/api/admin/pause' : '/api/admin/resume');
   if (res.error) { alert(res.error); return; }
-  applyPauseState(true);
-});
-
-document.getElementById('resumeBtn').addEventListener('click', async () => {
-  const res = await api('POST', '/api/admin/resume');
-  if (res.error) { alert(res.error); return; }
-  applyPauseState(false);
+  applyPauseState(pause);
 });
 
 socket.on('pauseChanged', ({ paused }) => applyPauseState(paused));
 
-// ── УДАЛЕНИЕ ИГРОКА ──────────────────────────────────────────────────────────
-async function deletePlayer(username) {
-  if (!confirm(`Удалить аккаунт "${username}"?\nКошелёк и все кредиты будут удалены безвозвратно.`)) return;
-  const r = await fetch(`/api/admin/player/${encodeURIComponent(username)}`, { method: 'DELETE' });
-  const data = await r.json();
-  if (data.error) { alert(data.error); return; }
-  await loadAdminData();
-}
-
-// ── СОЗДАНИЕ ИГРОКА ──────────────────────────────────────────────────────────
-document.getElementById('createPlayerForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const btn = document.getElementById('createPlayerBtn');
-  btn.disabled = true; btn.textContent = '⏳...';
-  const body = {
-    username: document.getElementById('newPlayerName').value.trim(),
-    password: document.getElementById('newPlayerPassword').value,
-    startUsd: parseFloat(document.getElementById('newPlayerUsd').value) || 0,
-  };
-  const res = await api('POST', '/api/admin/player/create', body);
-  if (res.error) {
-    alert(res.error);
-  } else {
-    document.getElementById('createPlayerForm').reset();
-    document.getElementById('newPlayerUsd').value = '10000';
-    await loadAdminData();
-  }
-  btn.disabled = false; btn.textContent = 'Создать';
-});
-
 // ── ПРИГЛАШЕНИЯ ──────────────────────────────────────────────────────────────
-const INVITE_STATUS = { active: '🟢 Действует', used: '✅ Использован', revoked: '🚫 Отозван', expired: '⌛ Истёк' };
+const INVITE_STATUS = { active: 'Действует', used: 'Использован', revoked: 'Отозван', expired: 'Истёк' };
 let registrationEnabled = true;
 
 async function loadInvites() {
   const res = await api('GET', '/api/admin/invites');
-  if (res.error) { document.getElementById('inviteError').textContent = res.error; return; }
+  document.getElementById('inviteError').textContent = res.error || '';
+  if (res.error) return;
   registrationEnabled = res.enabled;
-  document.getElementById('registrationStatus').textContent =
-    `Регистрация: ${res.enabled ? '🟢 открыта по кодам' : '🔴 закрыта'}`;
+  const status = document.getElementById('registrationStatus');
+  status.textContent = `Регистрация: ${res.enabled ? 'открыта по кодам' : 'закрыта'}`;
+  status.className = `chip ${res.enabled ? 'good' : 'bad'}`;
   const toggle = document.getElementById('registrationToggle');
   toggle.textContent = res.enabled ? 'Закрыть регистрацию' : 'Открыть регистрацию';
   toggle.disabled = false;
-  document.getElementById('invitesBody').innerHTML = res.invites.map(inv => {
-    const active = inv.status === 'active';
-    return `
-    <tr>
-      <td><strong style="font-family:monospace;white-space:nowrap">${escapeAttr(inv.code)}</strong>${inv.note ? `<div class="muted" style="font-size:11px">${escapeAttr(inv.note)}</div>` : ''}</td>
-      <td style="white-space:nowrap">${INVITE_STATUS[inv.status]}</td>
-      <td>${inv.usesLeft} из ${inv.maxUses}</td>
-      <td>${fmt(inv.startUsd, 0)}</td>
-      <td style="white-space:nowrap">${new Date(inv.expiresAt).toLocaleDateString(LOCALE)}</td>
-      <td>${inv.usedBy.map(u => escapeAttr(u.username)).join(', ') || '—'}</td>
-      <td style="white-space:nowrap">${active ? `
-        <button class="btn btn-secondary btn-sm" onclick="copyInvite(this,'${escapeAttr(inv.code)}')">🔗 Ссылка</button>
-        <button class="btn btn-dan btn-sm" onclick="revokeInvite('${escapeAttr(inv.id)}','${escapeAttr(inv.code)}')">Отозвать</button>` : ''}</td>
-    </tr>`;
-  }).join('') || '<tr><td colspan="7" class="muted" style="text-align:center;padding:14px">Приглашений пока нет</td></tr>';
+  setHtml('invitesBody', res.invites.map(inv => `<tr>
+    <td class="k-text"><span class="coin-text"><strong style="font-family:monospace">${escapeAttr(inv.code)}</strong><span class="coin-name">${INVITE_STATUS[inv.status]}</span></span></td>
+    <td class="k-name"><span class="coin-text"><span>${inv.usedBy.map(u => escapeAttr(u.username)).join(', ') || '—'}</span>${inv.note ? `<span class="coin-name">${escapeAttr(inv.note)}</span>` : ''}</span></td>
+    <td class="k-opt3">${inv.usesLeft} из ${inv.maxUses}</td>
+    <td class="k-opt2">$${fmt(inv.startUsd, 0)}</td>
+    <td class="k-opt">${new Date(inv.expiresAt).toLocaleDateString(LOCALE)}</td>
+    <td class="k-act">${inv.status === 'active' ? `<button class="btn btn-secondary btn-sm" type="button" data-copy-invite="${escapeAttr(inv.code)}">Ссылка</button>
+      <button class="btn btn-dan btn-sm" type="button" data-revoke-invite="${escapeAttr(inv.id)}" data-code="${escapeAttr(inv.code)}">Отозвать</button>` : ''}</td>
+  </tr>`).join('') || emptyRow(6, 'Приглашений пока нет'));
 }
+
+document.getElementById('invitesBody').addEventListener('click', e => {
+  const copy   = e.target.closest('[data-copy-invite]');
+  const revoke = e.target.closest('[data-revoke-invite]');
+  if (copy)   copyInvite(copy, copy.dataset.copyInvite);
+  if (revoke) revokeInvite(revoke.dataset.revokeInvite, revoke.dataset.code);
+});
 
 async function copyInvite(btn, code) {
   const link = `${location.origin}/#/register/${code}`;
   try {
     await navigator.clipboard.writeText(link);
-    btn.textContent = '✓ Скопировано';
-    setTimeout(() => { btn.textContent = '🔗 Ссылка'; }, 1500);
+    btn.textContent = 'Скопировано';
+    setTimeout(() => { btn.textContent = 'Ссылка'; }, 1500);
   } catch (_) {
     prompt('Скопируй ссылку:', link); // буфер обмена недоступен, например внутри Foundry
   }
@@ -409,38 +428,13 @@ async function revokeInvite(id, code) {
   await loadInvites();
 }
 
-document.getElementById('createInviteForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const btn = document.getElementById('createInviteBtn');
-  const err = document.getElementById('inviteError');
-  err.textContent = '';
-  btn.disabled = true;
-  const res = await api('POST', '/api/admin/invites', {
-    maxUses:  document.getElementById('inviteUses').value,
-    days:     document.getElementById('inviteDays').value,
-    startUsd: document.getElementById('inviteUsd').value,
-    note:     document.getElementById('inviteNote').value,
-  });
-  btn.disabled = false;
-  if (res.error) { err.textContent = res.error; return; }
-  document.getElementById('createInviteForm').reset();
-  await loadInvites();
-});
+dialogForm('inviteDialog', values => api('POST', '/api/admin/invites', values), loadInvites);
 
 document.getElementById('registrationToggle').addEventListener('click', async () => {
   const res = await api('POST', '/api/admin/registration', { enabled: !registrationEnabled });
   if (res.error) alert(res.error);
   await loadInvites();
 });
-
-// ── СМЕНА ПАРОЛЯ ИГРОКА ──────────────────────────────────────────────────────
-async function resetPlayerPassword(username) {
-  const password = prompt(`Новый пароль для "${username}" (мин. 8 символов):`);
-  if (!password) return;
-  const res = await api('POST', '/api/admin/player/password', { username, password });
-  if (res.error) { alert(res.error); return; }
-  alert('Пароль обновлён ✓');
-}
 
 // ── СОЗДАНИЕ МОНЕТЫ ──────────────────────────────────────────────────────────
 const BASE_COIN_DEFAULTS = {
@@ -684,136 +678,6 @@ async function recallToVault(coin) {
   await loadAdminData();
 }
 
-// ── БОТЫ ─────────────────────────────────────────────────────────────────────
-function renderBots() {
-  const grid = document.getElementById('botsGrid');
-  if (!grid) return;
-  if (hasUnsavedEdits(grid)) return;
-  grid.dataset.dirty = '';
-
-  if (!allBots.length) {
-    grid.innerHTML = `<div style="color:var(--mu);font-size:13px;padding:8px 0">Ботов пока нет. Создай через форму ниже.</div>`;
-    return;
-  }
-
-  grid.innerHTML = allBots.map(bot => {
-    const pInfo = PRESET_INFO[bot.botType] || { label: bot.botType, desc: '' };
-    const presetBtns = Object.entries(PRESET_INFO).map(([key, info]) =>
-      `<button class="preset-btn ${bot.botType === key ? 'active' : ''}" onclick="setBotPreset('${bot.username}','${key}')">${info.label}</button>`
-    ).join('');
-    const safeId = safeIdFor(bot.username);
-
-    return `
-    <div class="bot-card" id="bot-card-${safeId}">
-      <div class="bot-avatar">${bot.botEmoji}</div>
-      <div class="bot-info">
-        <div class="bot-name">${bot.username}</div>
-        <div class="bot-meta">${pInfo.desc}</div>
-      </div>
-      <div class="bot-total">$${fmt(bot.total)}</div>
-      <div class="bot-actions">
-        <div class="preset-group">${presetBtns}</div>
-        <div style="display:flex;gap:6px;align-items:center">
-          <input type="number" class="bot-cash-input" id="bot-cash-${safeId}"
-            value="${bot.usd}" min="0" step="100" title="Установить USD">
-          <button class="btn btn-secondary btn-sm" onclick="setBotCashAdmin('${bot.username}')">💰</button>
-          <button class="btn btn-secondary btn-sm" onclick="toggleBotHoldings('${safeId}')" title="Редактировать монеты">Активы</button>
-          <button class="btn btn-dan btn-sm" onclick="deleteBotAdmin('${bot.username}')" title="Удалить бота">🗑️</button>
-        </div>
-      </div>
-      <div id="bot-holdings-${safeId}" style="display:none;width:100%;flex-wrap:wrap;gap:10px;align-items:flex-end;padding-top:10px;margin-top:6px;border-top:1px solid var(--bd)">
-        ${COINS.map(c => `<label class="fld" style="margin:0">${c}
-          <input type="number" class="coin-input" id="bot-held-${safeId}-${c}" value="${(bot.held && bot.held[c]) || 0}" min="0" step="any" style="width:110px">
-        </label>`).join('')}
-        <button class="btn btn-secondary btn-sm" onclick="saveBotHoldings('${bot.username}','${safeId}')">Сохранить</button>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-function toggleBotHoldings(safeId) {
-  const el = document.getElementById(`bot-holdings-${safeId}`);
-  if (el) el.style.display = el.style.display === 'none' ? 'flex' : 'none';
-}
-
-async function saveBotHoldings(name, safeId) {
-  const held = {};
-  COINS.forEach(c => {
-    const input = document.getElementById(`bot-held-${safeId}-${c}`);
-    if (input) held[c] = input.value;
-  });
-  const res = await api('POST', '/api/admin/bot/holdings', { name, held });
-  if (res.error) { alert(res.error); return; }
-  await loadBotsData();
-}
-
-function updateBotTotals() {
-  allBots.forEach(bot => {
-    const coinValue = Object.entries(bot.held || {}).reduce(
-      (sum, [coin, amt]) => sum + (amt || 0) * (prices[coin] || 0), 0
-    );
-    bot.total = (bot.usd || 0) + coinValue;
-
-    const safeId  = safeIdFor(bot.username);
-    const card    = document.getElementById(`bot-card-${safeId}`);
-    if (!card) return;
-    const totalEl = card.querySelector('.bot-total');
-    if (totalEl) totalEl.textContent = '$' + fmt(bot.total);
-  });
-}
-
-async function setBotPreset(name, type) {
-  const res = await api('POST', '/api/admin/bot/preset', { name, type });
-  if (res.error) { alert(res.error); return; }
-  await loadBotsData();
-}
-
-async function setBotCashAdmin(name) {
-  const safeId = safeIdFor(name);
-  const input  = document.getElementById(`bot-cash-${safeId}`);
-  const usd    = parseFloat(input?.value);
-  if (isNaN(usd) || usd < 0) return;
-  const res = await api('POST', '/api/admin/bot/cash', { name, usd });
-  if (res.error) { alert(res.error); return; }
-  await loadBotsData();
-}
-
-async function deleteBotAdmin(name) {
-  if (!confirm(`Удалить бота "${name}"?`)) return;
-  const r   = await fetch(`/api/admin/bot/${encodeURIComponent(name)}`, { method: 'DELETE' });
-  const res = await r.json();
-  if (res.error) { alert(res.error); return; }
-  await loadBotsData();
-}
-
-document.getElementById('createBotForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const btn  = document.getElementById('createBotBtn');
-  btn.disabled = true; btn.textContent = '⏳...';
-  const body = {
-    name: document.getElementById('newBotName').value.trim(),
-    type: document.getElementById('newBotType').value,
-    usd:  parseFloat(document.getElementById('newBotUsd').value) || 0,
-  };
-  const res = await api('POST', '/api/admin/bot/create', body);
-  if (res.error) {
-    alert(res.error);
-  } else {
-    document.getElementById('createBotForm').reset();
-    document.getElementById('newBotUsd').value = '10000';
-    await loadBotsData();
-  }
-  btn.disabled = false; btn.textContent = 'Создать';
-});
-
-async function loadBotsData() {
-  const res = await api('GET', '/api/admin/bots');
-  if (!res.error) {
-    allBots = res;
-    renderBots();
-  }
-}
-
 // ── СЛАЙДЕР СКОРОСТИ ТИКА ────────────────────────────────────────────────────
 let sliderDebounce = null;
 
@@ -822,10 +686,7 @@ function updateSpeedLabel(ms) {
   const label = ms < 1000 ? ms + ' мс'
     : sec >= 60 ? (sec / 60).toFixed(1).replace('.0','') + ' мин'
     : sec + ' сек';
-  const el   = document.getElementById('speedLabel');
-  const stat = document.getElementById('tickSpeedStat');
-  if (el)   el.textContent   = label + '/тик';
-  if (stat) stat.textContent = label;
+  document.getElementById('speedLabel').textContent = label;
 }
 
 function setSliderValue(ms) {
@@ -849,233 +710,312 @@ document.getElementById('speedSlider').addEventListener('input', function () {
 
 socket.on('tickSpeedChanged', ({ ms }) => setSliderValue(ms));
 
-// ── ТАБЛИЦА ИГРОКОВ ──────────────────────────────────────────────────────────
-function renderPlayers() {
-  const thead = document.getElementById('playersHead');
-  const tbody = document.getElementById('adminPlayersBody');
-  if (!thead || !tbody) return;
-  if (hasUnsavedEdits(tbody)) return;
-  tbody.dataset.dirty = '';
+// ── ИГРОКИ, БОТЫ И КРЕДИТЫ ───────────────────────────────────────────────────
+let allRestrictions = []; // точечные запреты на торговлю
 
-  thead.innerHTML = `<tr>
-    <th>Игрок</th>
-    <th>Наличные</th>
-    <th>Долг</th>
-    ${COINS.map(c => {
-      const m = coinMeta[c] || {};
-      return `<th title="${m.name || c}">${c}</th>`;
-    }).join('')}
-    <th>Статус</th>
-    <th>Действия</th>
-  </tr>`;
+const isPlayerWallet = w => !['WARDEN', 'EXCHANGE', 'admin'].includes(w.username) && !w.username.startsWith('UNION_');
 
-  const players = allWallets.filter(w => w.username !== 'WARDEN' && w.username !== 'EXCHANGE' && !w.username.startsWith('UNION_'));
+// Игрок и бот в одном виде: деньги, активы, долг, капитал
+function personOf(raw, bot) {
+  const coins  = (bot ? raw.held : raw) || {};
+  const usd    = raw.usd || 0;
+  const worth  = held => COINS.reduce((s, c) => s + (held[c] || 0) * (prices[c] || 0), 0);
+  const locked = !bot && lockedByUser[raw.username];
+  const orders = locked ? locked.usd + worth(locked.coins) : 0;
+  const assets = worth(coins);
+  const loan   = allLoans.find(l => l.username === raw.username && !!l.isBot === bot);
+  const debt   = loan ? loan.due : 0;
+  return { name: raw.username, bot, usd, coins, assets, orders, loan, debt, total: usd + assets + orders - debt, raw };
+}
+const peopleList = bot => (bot ? allBots : allWallets.filter(isPlayerWallet)).map(raw => personOf(raw, bot)).sort((a, b) => b.total - a.total);
 
-  if (!players.length) {
-    tbody.innerHTML = `<tr><td colspan="${COINS.length + 5}" style="text-align:center;color:var(--mu);padding:20px">
-      Данных пока нет. Игроки ещё не зарегистрировались.
-    </td></tr>`;
-    return;
+const moneyCell = (value, cls) => `<td class="${cls}">$${fmt(value)}</td>`;
+const debtCell  = value => `<td class="k-opt2 ${value > 0 ? 'dn' : ''}">${value > 0 ? '$' + fmt(value) : '—'}</td>`;
+
+function renderPeople() {
+  for (const bot of [false, true]) {
+    const all   = peopleList(bot);
+    const query = document.getElementById(bot ? 'botSearch' : 'playerSearch').value.trim().toLowerCase();
+    const list  = all.filter(p => `${p.name} ${bot ? '' : allDisplayNames[p.name] || ''}`.toLowerCase().includes(query));
+    document.getElementById(bot ? 'botsCount' : 'playersCount').textContent = all.length;
+    setRows(bot ? 'botsBody' : 'adminPlayersBody', list.map(p => {
+      const note = bot ? '' : personNote(p);
+      return { key: p.name, html: `
+        <td class="k-name"><div class="coin-cell">${personIcon(p)}<span class="coin-text"><strong>${escapeAttr(p.name)}</strong>${note ? `<span class="coin-name">${note}</span>` : ''}</span></div></td>
+        ${bot ? `<td class="k-text k-opt2">${PRESET_INFO[p.raw.botType]?.label || escapeAttr(p.raw.botType)}</td>` : ''}
+        ${moneyCell(p.total, '')}${moneyCell(p.usd, 'k-opt3')}${moneyCell(p.assets, 'k-opt')}${debtCell(p.debt)}` };
+    }), emptyRow(bot ? 6 : 5, all.length ? 'Никого не нашлось' : bot ? 'Ботов пока нет' : 'Игроков пока нет'));
   }
+  renderLoans();
+  updatePerson();
+}
+['playerSearch', 'botSearch'].forEach(id => document.getElementById(id).addEventListener('input', renderPeople));
 
-  const sorted = [...players].sort((a, b) => {
-    const tA = a.usd + COINS.reduce((s,c) => s + (a[c]||0)*(prices[c]||0), 0);
-    const tB = b.usd + COINS.reduce((s,c) => s + (b[c]||0)*(prices[c]||0), 0);
-    return tB - tA;
-  });
-
-  tbody.innerHTML = sorted.map(w => {
-    const debt     = allLoans.filter(l => l.username === w.username).reduce((s,l) => s + l.due, 0);
-    const isSystem = w.username === 'admin';
-    const safeId   = safeIdFor(w.username);
-    const cur      = allCurrencies.find(c => c.nation === w.username) || { code: 'USC', name: 'Единый кредит', symbol: 'USC ', rate: 1 };
-    return `<tr>
-      <td><strong>${w.username}</strong>${allDisplayNames[w.username] && allDisplayNames[w.username] !== w.username ? `<div class="muted" style="font-size:11px">${escapeAttr(allDisplayNames[w.username])}</div>` : ''}</td>
-      <td class="up">$${fmt(w.usd)}</td>
-      <td class="${debt > 0 ? 'dn' : ''}">$${fmt(debt)}</td>
-      ${COINS.map(c => `<td style="font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums">
-        ${(w[c]||0) > 0 ? fmt(w[c], coinDec(c)) : '<span style="color:var(--fa)">—</span>'}
-      </td>`).join('')}
-      <td><span class="badge ${debt > 0 ? 'badge-warn' : 'badge-ok'}">
-        ${debt > 0 ? 'Долг $' + fmt(debt) : 'OK ✓'}
-      </span></td>
-      <td>${isSystem ? '' : `
-        <div class="row-menu-wrap">
-          <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation();togglePlayerMenu('${safeId}')" title="Действия">⋮</button>
-          <div class="row-menu ${openPlayerMenu === safeId ? '' : 'hidden'}" id="player-menu-${safeId}" onclick="event.stopPropagation()">
-            <button class="row-menu-item" onclick="closePlayerMenu();togglePlayerWallet('${safeId}')">💼 Активы</button>
-            <button class="row-menu-item" onclick="closePlayerMenu();resetPlayerPassword('${w.username}')">🔑 Сменить пароль</button>
-            <button class="row-menu-item row-menu-danger" onclick="closePlayerMenu();deletePlayer('${w.username}')">🗑️ Удалить аккаунт</button>
-          </div>
-        </div>
-      `}</td>
-    </tr>
-    ${isSystem ? '' : `
-    <tr id="wallet-edit-${safeId}" ${expandedPlayer === safeId ? '' : 'hidden'}>
-      <td colspan="${COINS.length + 5}">
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:8px 0">
-          <label class="fld" style="margin:0">USC
-            <input type="number" class="coin-input" id="wallet-${safeId}-usd" value="${w.usd}" min="0" step="1" style="width:110px">
-          </label>
-          ${COINS.map(c => `<label class="fld" style="margin:0">${c}
-            <input type="number" class="coin-input" id="wallet-${safeId}-${c}" value="${w[c] || 0}" min="0" step="any" style="width:110px">
-          </label>`).join('')}
-          <button class="btn btn-secondary btn-sm" onclick="savePlayerWallet('${w.username}','${safeId}')">Сохранить</button>
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:8px 0;border-top:1px dashed var(--bd);margin-top:4px">
-          <div class="lbl" style="margin:0;width:100%">Валюта игрока</div>
-          <label class="fld" style="margin:0">Код
-            <input type="text" maxlength="8" id="cur-${safeId}-code" value="${cur.code}" style="width:70px;text-transform:uppercase">
-          </label>
-          <label class="fld" style="margin:0">Название
-            <input type="text" maxlength="32" id="cur-${safeId}-name" value="${cur.name}" style="width:130px">
-          </label>
-          <label class="fld" style="margin:0">Символ
-            <input type="text" maxlength="4" id="cur-${safeId}-symbol" value="${cur.symbol}" style="width:55px">
-          </label>
-          <label class="fld" style="margin:0">Курс (1 своя = X общих)
-            <input type="number" min="0.0001" step="any" id="cur-${safeId}-rate" value="${cur.rate}" style="width:110px">
-          </label>
-          <button class="btn btn-secondary btn-sm" onclick="saveCurrency('${w.username}','${safeId}')">Сохранить валюту</button>
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:8px 0;border-top:1px dashed var(--bd);margin-top:4px">
-          <div class="lbl" style="margin:0;width:100%">Точечные запреты на торговлю</div>
-          <label class="fld" style="margin:0">Тикер
-            <input type="text" maxlength="12" id="ban-${safeId}-ticker" placeholder="BTC" style="width:90px;text-transform:uppercase">
-          </label>
-          <label class="fld" style="margin:0">Причина
-            <input type="text" maxlength="60" id="ban-${safeId}-reason" placeholder="по просьбе игрока" style="width:180px">
-          </label>
-          <button class="btn btn-dan btn-sm" onclick="addRestriction('${w.username}','${safeId}')">Запретить</button>
-          ${allRestrictions.filter(r => r.username === w.username).map(r =>
-            `<button class="btn btn-secondary btn-sm" onclick="removeRestriction('${r._id}')" title="${r.reason || ''} — снять запрет">✕${r.ticker}</button>`
-          ).join('')}
-        </div>
-      </td>
-    </tr>`}
-    `;
-  }).join('');
+const personIcon = p => `<span class="coin-badge">${p.bot ? p.raw.botEmoji : escapeAttr(p.name.slice(0, 1).toUpperCase())}</span>`;
+function personNote(p) {
+  if (p.bot) return PRESET_INFO[p.raw.botType]?.label || '';
+  const bans  = allRestrictions.filter(r => r.username === p.name).length;
+  const shown = allDisplayNames[p.name];
+  return [
+    shown && shown !== p.name ? escapeAttr(shown) : '',
+    onlineNames.includes(p.name) ? '<span class="dot good"></span>в сети' : '',
+    bans ? `<span>запретов: ${bans}</span>` : '',
+  ].filter(Boolean).join(' · ');
 }
 
-// Какая строка "Активы" сейчас развёрнута — переживает перерисовку таблицы
-// (сокет-события могут дёргать renderPlayers() в фоне, пока админ её редактирует)
-let expandedPlayer = null;
-
-function togglePlayerWallet(safeId) {
-  expandedPlayer = expandedPlayer === safeId ? null : safeId;
-  const row = document.getElementById(`wallet-edit-${safeId}`);
-  if (row) row.hidden = !row.hidden;
+function renderLoans() {
+  document.getElementById('loansCount').textContent = allLoans.length;
+  setHtml('adminLoansBody', [...allLoans].sort((a, b) => b.due - a.due).map(l => `<tr>
+    <td class="k-name"><span class="coin-text"><strong>${escapeAttr(l.username)}</strong>${l.isBot ? '<span class="coin-name">бот</span>' : ''}</span></td>
+    <td class="k-opt3">$${fmt(l.principal)}</td>
+    <td class="dn">$${fmt(l.due)}</td>
+    <td class="k-opt2">${fmtDate(l.ts)}</td>
+    <td class="k-act"><button class="btn btn-secondary btn-sm" type="button" data-loan="repay" data-name="${escapeAttr(l.username)}">Погасить</button>
+      <button class="btn btn-dan btn-sm" type="button" data-loan="forgive" data-name="${escapeAttr(l.username)}">Списать</button></td>
+  </tr>`).join('') || emptyRow(5, 'Активных кредитов нет'));
 }
 
-// Открытое дропдаун-меню действий строки игрока (⋮ Активы/Пароль/Удалить) —
-// по тому же принципу, что и expandedPlayer: переживает перерисовку таблицы.
-let openPlayerMenu = null;
-
-function togglePlayerMenu(safeId) {
-  const willOpen = openPlayerMenu !== safeId;
-  openPlayerMenu = willOpen ? safeId : null;
-  document.querySelectorAll('.row-menu').forEach(el => el.classList.add('hidden'));
-  if (willOpen) document.getElementById(`player-menu-${safeId}`)?.classList.remove('hidden');
+function loanAction(action, username) {
+  if (action === 'forgive' && !confirm(`Списать весь долг игрока/бота "${username}"?\nБаланс не изменится — задолженность просто аннулируется.`)) return null;
+  return api('POST', `/api/admin/loan/${action}`, { username });
 }
 
-function closePlayerMenu() {
-  openPlayerMenu = null;
-  document.querySelectorAll('.row-menu').forEach(el => el.classList.add('hidden'));
-}
-
-document.addEventListener('click', () => closePlayerMenu());
-
-async function saveCurrency(username, safeId) {
-  const body = {
-    nation: username,
-    code:   document.getElementById(`cur-${safeId}-code`).value,
-    name:   document.getElementById(`cur-${safeId}-name`).value,
-    symbol: document.getElementById(`cur-${safeId}-symbol`).value,
-    rate:   document.getElementById(`cur-${safeId}-rate`).value,
-  };
-  const res = await api('POST', '/api/admin/currency/params', body);
+document.getElementById('adminLoansBody').addEventListener('click', async e => {
+  const button = e.target.closest('[data-loan]');
+  if (!button) return;
+  button.disabled = true;
+  const res = await loanAction(button.dataset.loan, button.dataset.name);
+  button.disabled = false;
+  if (!res) return;
   if (res.error) { alert(res.error); return; }
-  await loadCurrenciesData();
-  renderPlayers();
+  await loadPeople();
+});
+
+function applyPeople(data) {
+  if (data.error) return;
+  allWallets      = data.wallets;
+  allLoans        = data.loans;
+  allBots         = data.bots;
+  allDisplayNames = data.displayNames;
+  lockedByUser    = data.locked;
+  onlineNames     = data.online;
+  renderPeople();
+  renderOverview();
 }
+async function loadPeople() { applyPeople(await api('GET', '/api/admin/players')); }
 
 async function loadCurrenciesData() {
   const res = await api('GET', '/api/admin/currencies');
   if (!res.error) allCurrencies = res;
 }
 
-// ── ТОЧЕЧНЫЕ ЗАПРЕТЫ НА ТОРГОВЛЮ ─────────────────────────────────────────────
-let allRestrictions = [];
-
 async function loadRestrictionsData() {
   const res = await api('GET', '/api/admin/restrictions');
   if (!res.error) allRestrictions = res;
 }
 
-async function addRestriction(username, safeId) {
-  const ticker = document.getElementById(`ban-${safeId}-ticker`).value.trim();
-  const reason = document.getElementById(`ban-${safeId}-reason`).value.trim();
-  if (!ticker) return;
-  const res = await api('POST', '/api/admin/restriction', { username, ticker, reason });
-  if (res.error) { alert(res.error); return; }
-  await loadRestrictionsData();
-  renderPlayers();
+dialogForm('playerDialog', values => api('POST', '/api/admin/player/create', values), loadPeople);
+dialogForm('botDialog',    values => api('POST', '/api/admin/bot/create', values),    loadPeople);
+(function initBotType() {
+  const select = document.querySelector('#botDialog [name=type]');
+  select.replaceChildren(...Object.entries(PRESET_INFO).map(([key, info]) => new Option(info.label, key, key === 'fox', key === 'fox')));
+  const hint = () => { document.getElementById('botTypeHint').textContent = PRESET_INFO[select.value].desc; };
+  select.addEventListener('change', hint);
+  select.form.addEventListener('reset', () => setTimeout(hint));
+  hint();
+})();
+
+// ── ОКНО ИГРОКА ИЛИ БОТА ─────────────────────────────────────────────────────
+// Цифры сверху обновляются каждый тик, а вкладка — только когда её открыли или
+// сохранили: иначе фоновое обновление стирало бы то, что админ сейчас вводит.
+const personDialog = document.getElementById('personDialog');
+let opened = null; // { name, bot, tab }
+
+const PERSON_TABS = {
+  player: { assets: 'Баланс и активы', loan: 'Кредит', currency: 'Валюта', bans: 'Запреты', account: 'Аккаунт' },
+  bot:    { preset: 'Поведение', assets: 'Баланс и активы', loan: 'Кредит', account: 'Удаление' },
+};
+
+function currentPerson() {
+  const raw = opened && (opened.bot ? allBots : allWallets).find(w => w.username === opened.name);
+  return raw ? personOf(raw, opened.bot) : null;
 }
 
-async function removeRestriction(id) {
-  const r = await fetch(`/api/admin/restriction/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  const res = await r.json();
-  if (res.error) { alert(res.error); return; }
-  await loadRestrictionsData();
-  renderPlayers();
+function openPerson(name, bot) {
+  opened = { name, bot, tab: bot ? 'preset' : 'assets' };
+  if (!currentPerson()) return;
+  updatePerson();
+  renderPersonTab();
+  personDialog.showModal();
+}
+personDialog.addEventListener('close', () => { opened = null; });
+
+function updatePerson() {
+  if (!opened) return;
+  const p = currentPerson();
+  if (!p) { personDialog.close(); return; } // удалён
+  setHtml('personIcon', p.bot ? p.raw.botEmoji : escapeAttr(p.name.slice(0, 1).toUpperCase()));
+  setHtml('personName', escapeAttr(p.name));
+  setHtml('personNote', personNote(p));
+  setHtml('personFacts', factsHtml([
+    ['Капитал', '$' + fmt(p.total)], ['Наличные', '$' + fmt(p.usd)], ['Активы', '$' + fmt(p.assets)],
+    ...(p.orders > 0 ? [['В ордерах', '$' + fmt(p.orders)]] : []),
+    ['Долг', p.debt > 0 ? `<span class="dn">$${fmt(p.debt)}</span>` : '—'],
+  ]));
 }
 
-async function savePlayerWallet(username, safeId) {
-  const patch = { usd: document.getElementById(`wallet-${safeId}-usd`).value };
-  COINS.forEach(c => {
-    const input = document.getElementById(`wallet-${safeId}-${c}`);
-    if (input) patch[c] = input.value;
-  });
-  const res = await api('POST', '/api/admin/player/wallet', { username, patch });
-  if (res.error) { alert(res.error); return; }
-  await loadAdminData();
+const assetInput = (name, value, unit) => `<label class="input-box"><span>${name === 'usd' ? 'Наличные' : name}</span><input name="${name}" type="number" min="0" step="any" value="${value}" required><span class="input-unit">${unit}</span></label>`;
+
+const personTabHtml = {
+  preset: p => `<div class="preset-list">${Object.entries(PRESET_INFO).map(([key, info]) =>
+    `<button type="button" class="preset-option ${p.raw.botType === key ? 'on' : ''}" data-act="preset" data-preset="${key}" aria-pressed="${p.raw.botType === key}"><b>${info.label}</b><span>${info.desc}</span></button>`).join('')}</div>`,
+
+  assets: p => {
+    const held = COINS.filter(c => p.coins[c] > 0);
+    return `<form class="trade-form" data-act="assets">
+      ${assetInput('usd', p.usd, '$')}
+      ${held.map(c => assetInput(c, p.coins[c], '')).join('')}
+      <select data-add-asset aria-label="Добавить другой актив"><option value="">Добавить другой актив…</option>${COINS.filter(c => !held.includes(c)).map(c => `<option>${c}</option>`).join('')}</select>
+      <p class="hint">Сохраняются только изменённые поля. Монеты и деньги при этом не берутся с биржи, а создаются или исчезают.</p>
+      <button type="submit" class="btn btn-primary trade-btn-main">Сохранить</button>
+    </form>`;
+  },
+
+  loan: p => p.loan ? `
+    <dl class="plain-facts">${factsHtml([['Взял', '$' + fmt(p.loan.principal)], ['Когда взял', fmtDate(p.loan.ts)], ['Долг сейчас', '$' + fmt(p.debt)]])}</dl>
+    <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" data-act="repay">Погасить с баланса</button></div>
+    <div class="danger-zone"><b>Списать долг</b><p>Деньги бирже не вернутся, баланс не изменится.</p><button type="button" class="btn btn-dan btn-sm" data-act="forgive">Списать долг</button></div>`
+    : '<div class="empty-note">Кредита нет</div>',
+
+  currency: p => {
+    const cur = allCurrencies.find(c => c.nation === p.name) || { code: 'USC', name: 'Единый кредит', symbol: 'USC ', rate: 1 };
+    return `<form class="trade-form" data-act="currency">
+      <p class="hint">В этой валюте игрок видит свои деньги. На цены и расчёты она не влияет.</p>
+      <div class="g2">
+        <label class="fld">Название<input name="name" type="text" maxlength="32" value="${escapeAttr(cur.name)}" required></label>
+        <label class="fld">Код<input name="code" type="text" maxlength="8" value="${escapeAttr(cur.code)}" style="text-transform:uppercase" required></label>
+        <label class="fld">Символ<input name="symbol" type="text" maxlength="4" value="${escapeAttr(cur.symbol)}" required></label>
+        <label class="fld">Курс (1 своя = X общих)<input name="rate" type="number" min="0.0001" step="any" value="${cur.rate}" required></label>
+      </div>
+      <button type="submit" class="btn btn-primary trade-btn-main">Сохранить валюту</button>
+    </form>`;
+  },
+
+  bans: p => {
+    const bans = allRestrictions.filter(r => r.username === p.name);
+    return `${bans.map(r => `<div class="ban-row"><span class="coin-text"><strong>${escapeAttr(r.ticker)}</strong>${r.reason ? `<span class="coin-name">${escapeAttr(r.reason)}</span>` : ''}</span><button type="button" class="btn btn-secondary btn-sm" data-act="unban" data-id="${escapeAttr(r._id)}">Снять запрет</button></div>`).join('') || '<div class="empty-note">Игрок может торговать всем, что ему доступно</div>'}
+    <form class="trade-form" data-act="ban" style="margin-top:14px">
+      <div class="g2">
+        <label class="fld">Запретить торговлю<select name="ticker" required><option value="">Выберите</option>${COINS.filter(c => !bans.some(b => b.ticker === c)).map(c => `<option>${c}</option>`).join('')}</select></label>
+        <label class="fld">Причина<input name="reason" type="text" maxlength="60" placeholder="по просьбе игрока"></label>
+      </div>
+      <button type="submit" class="btn btn-secondary">Запретить</button>
+    </form>`;
+  },
+
+  account: p => p.bot
+    ? `<div class="danger-zone" style="margin-top:0"><b>Удалить бота</b><p>Активы вернутся на биржу, наличные исчезнут, долг спишется. Отменить нельзя.</p><button type="button" class="btn btn-dan btn-sm" data-act="delete">Удалить бота</button></div>`
+    : `<form class="trade-form" data-act="password" autocomplete="off">
+      <label class="fld">Новый пароль<input name="password" type="text" minlength="8" maxlength="64" placeholder="Не короче 8 символов" autocomplete="off" required></label>
+      <button type="submit" class="btn btn-secondary">Сменить пароль</button>
+    </form>
+    <div class="danger-zone"><b>Удалить аккаунт</b><p>Активы вернутся на биржу, наличные исчезнут, долг спишется. Отменить нельзя.</p><button type="button" class="btn btn-dan btn-sm" data-act="delete">Удалить аккаунт</button></div>`,
+};
+
+function renderPersonTab(done = '') {
+  const p = currentPerson();
+  if (!p) return;
+  setHtml('personTabs', Object.entries(PERSON_TABS[p.bot ? 'bot' : 'player'])
+    .map(([key, label]) => `<button type="button" data-tab="${key}" class="${key === opened.tab ? 'on' : ''}">${label}</button>`).join(''));
+  document.getElementById('personBody').innerHTML = personTabHtml[opened.tab](p);
+  document.getElementById('personError').textContent = '';
+  document.getElementById('personDone').textContent  = done;
 }
 
-// ── ТАБЛИЦА КРЕДИТОВ ─────────────────────────────────────────────────────────
-function renderLoans() {
-  const tbody = document.getElementById('adminLoansBody');
-  if (!tbody) return;
-  const el = document.getElementById('loanCount');
-  if (el) el.textContent = allLoans.length;
-  if (!allLoans.length) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--mu);padding:20px">Активных кредитов нет</td></tr>`;
-    return;
+// Меняются только правленые поля: пока окно открыто, игрок мог торговать, и
+// остальные цифры в форме уже устарели
+async function saveAssets(form, p) {
+  const changed = Object.fromEntries([...form.elements].filter(el => el.name && el.value !== el.defaultValue).map(el => [el.name, el.value]));
+  const { usd, ...held } = changed;
+  if (!p.bot) return Object.keys(changed).length ? api('POST', '/api/admin/player/wallet', { username: p.name, patch: changed }) : null;
+  let res = null;
+  if (usd !== undefined) res = await api('POST', '/api/admin/bot/cash', { name: p.name, usd });
+  if (!res?.error && Object.keys(held).length) res = await api('POST', '/api/admin/bot/holdings', { name: p.name, held });
+  return res;
+}
+
+// Каждое действие возвращает [ответ сервера, что показать при успехе]; без ответа — отмена
+const PERSON_ACTIONS = {
+  preset:   async (p, el) => [await api('POST', '/api/admin/bot/preset', { name: p.name, type: el.dataset.preset }), 'Поведение изменено'],
+  assets:   async (p, el) => [await saveAssets(el, p), 'Сохранено'],
+  repay:    async p => [await loanAction('repay', p.name), 'Долг погашен'],
+  forgive:  async p => [await loanAction('forgive', p.name), 'Долг списан'],
+  currency: async (p, el) => [await api('POST', '/api/admin/currency/params', { nation: p.name, ...Object.fromEntries(new FormData(el)) }), 'Сохранено'],
+  ban:      async (p, el) => [await api('POST', '/api/admin/restriction', { username: p.name, ...Object.fromEntries(new FormData(el)) }), 'Запрет добавлен'],
+  unban:    async (p, el) => [await api('DELETE', `/api/admin/restriction/${encodeURIComponent(el.dataset.id)}`), 'Запрет снят'],
+  password: async (p, el) => [await api('POST', '/api/admin/player/password', { username: p.name, password: el.elements.password.value }), 'Пароль обновлён'],
+  delete:   async p => {
+    const text = p.bot ? `Удалить бота "${p.name}"?` : `Удалить аккаунт "${p.name}"?\nКошелёк и все кредиты будут удалены безвозвратно.`;
+    return [confirm(text) ? await api('DELETE', `/api/admin/${p.bot ? 'bot' : 'player'}/${encodeURIComponent(p.name)}`) : null, ''];
+  },
+};
+
+async function runPersonAction(el, button) {
+  const p = currentPerson();
+  if (!p) return;
+  const error = document.getElementById('personError');
+  error.textContent = '';
+  document.getElementById('personDone').textContent = '';
+  button.disabled = true;
+  try {
+    const [res, done] = await PERSON_ACTIONS[el.dataset.act](p, el);
+    if (!res) return;
+    if (res.error) { error.textContent = res.error; return; }
+    await Promise.all([
+      loadPeople(),
+      el.dataset.act === 'currency' && loadCurrenciesData(),
+      ['ban', 'unban'].includes(el.dataset.act) && loadRestrictionsData().then(renderPeople),
+    ]);
+    if (opened?.name === p.name && opened.bot === p.bot) renderPersonTab(done);
+  } catch (_) {
+    error.textContent = 'Нет связи с сервером';
+  } finally {
+    button.disabled = false;
   }
-  tbody.innerHTML = allLoans.map(l => `
-    <tr>
-      <td><strong>${l.username}</strong>${l.isBot ? ' <span class="tag-custom">бот</span>' : ''}</td>
-      <td class="up">$${fmt(l.principal)}</td>
-      <td class="dn">$${fmt(l.due)}</td>
-      <td style="color:var(--mu);font-size:12px">${fmtTime(l.ts)}</td>
-      <td>
-        <button class="btn btn-secondary btn-sm" onclick="repayLoan('${l.username}')" title="Погасить с баланса должника">Погасить</button>
-        <button class="btn btn-dan btn-sm" onclick="forgiveLoan('${l.username}')" title="Списать долг без изменения баланса">Списать</button>
-      </td>
-    </tr>
-  `).join('');
 }
 
-async function repayLoan(username) {
-  const res = await api('POST', '/api/admin/loan/repay', { username });
-  if (res.error) { alert(res.error); return; }
-  await loadAdminData();
-}
+personDialog.addEventListener('click', e => {
+  const tab = e.target.closest('[data-tab]');
+  if (tab) { opened.tab = tab.dataset.tab; renderPersonTab(); return; }
+  const button = e.target.closest('button[data-act]');
+  if (button) runPersonAction(button, button);
+});
+personDialog.addEventListener('submit', e => {
+  e.preventDefault();
+  runPersonAction(e.target, e.submitter || e.target.querySelector('[type=submit]'));
+});
+personDialog.addEventListener('change', e => {
+  if (!e.target.matches('[data-add-asset]') || !e.target.value) return;
+  const select = e.target, coin = select.value;
+  select.insertAdjacentHTML('beforebegin', assetInput(coin, 0, ''));
+  select.selectedOptions[0].remove();
+  select.value = '';
+  select.previousElementSibling.querySelector('input').select();
+});
 
-async function forgiveLoan(username) {
-  if (!confirm(`Списать весь долг игрока/бота "${username}"?\nБаланс не изменится — задолженность просто аннулируется.`)) return;
-  const res = await api('POST', '/api/admin/loan/forgive', { username });
-  if (res.error) { alert(res.error); return; }
-  await loadAdminData();
+// Строка списка открывает окно щелчком или клавишей Enter
+for (const [id, bot] of [['adminPlayersBody', false], ['botsBody', true]]) {
+  const body = document.getElementById(id);
+  const open = e => {
+    const row = e.target.closest('[data-key]');
+    if (row) openPerson(row.dataset.key, bot);
+  };
+  body.addEventListener('click', open);
+  body.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // иначе это же нажатие попало бы на крестик открытого окна
+    open(e);
+  });
 }
 
 // ── КОТИРОВКИ ────────────────────────────────────────────────────────────────
@@ -1110,20 +1050,6 @@ function renderFeed(events) {
       <span class="feed-time">${fmtTime(e.ts)}</span>
     </div>
   `).join('');
-}
-
-// ── SELECT ИГРОКОВ ───────────────────────────────────────────────────────────
-function fillPlayerSelect() {
-  const sel = document.getElementById('cashUsername');
-  if (!sel) return;
-  const prevValue = sel.value;
-  const players = allWallets
-    .filter(w => w.username !== 'WARDEN' && w.username !== 'EXCHANGE' && !w.username.startsWith('UNION_'))
-    .sort((a, b) => a.username.localeCompare(b.username));
-  sel.innerHTML = players.length
-    ? players.map(w => `<option value="${w.username}">${w.username} (баланс: $${fmt(w.usd)})</option>`).join('')
-    : '<option disabled>Нет игроков</option>';
-  if (prevValue && [...sel.options].some(o => o.value === prevValue)) sel.value = prevValue;
 }
 
 // ── КОМПАНИИ ─────────────────────────────────────────────────────────────────
@@ -1325,6 +1251,8 @@ const RESOLVE_TEXT = {
 async function loadContracts() {
   const list = await api('GET', '/api/admin/contracts');
   if (!Array.isArray(list)) return;
+  pending.contracts = list.filter(c => c.status === 'review').length;
+  renderOverview();
   const button = (c, result, text, cls) => `<button class="btn ${cls} btn-sm" onclick="resolveContract('${c.id}','${result}')">${text}</button>`;
   document.getElementById('contractsBody').innerHTML = list.map(c => `<tr>
     <td style="max-width:280px;overflow-wrap:anywhere"><strong>${escapeAttr(c.title)}</strong>${c.description ? `<div class="lbl-inline">${escapeAttr(c.description)}</div>` : ''}</td>
@@ -1382,9 +1310,8 @@ async function loadFounding() {
   const res = await api('GET', '/api/admin/founding');
   if (res.error) return;
   const { settings, applications } = res;
-  const badge = document.getElementById('foundingBadge');
-  badge.hidden = !applications.length;
-  badge.textContent = applications.length;
+  pending.applications = applications.length;
+  renderOverview();
   document.getElementById('applicationsBody').innerHTML = applications.map(a => {
     const poor = a.usd < a.amount + a.fee;
     const icon = a.icon ? `<img src="${escapeAttr(a.icon)}" class="coin-icon" onerror="this.style.display='none'">` : '';
@@ -1857,12 +1784,6 @@ async function loadAdminData() {
     api('GET', '/api/admin/currencies'),
   ]);
 
-  if (!adminData.error) {
-    allWallets    = adminData.wallets     || [];
-    allLoans      = adminData.loans       || [];
-    allDisplayNames = adminData.displayNames || {};
-  }
-
   if (!currenciesData.error) allCurrencies = currenciesData;
 
   if (!coinsData.error) {
@@ -1874,23 +1795,15 @@ async function loadAdminData() {
     if (stateData.coins) COINS = stateData.coins;
     if (stateData.paused !== undefined) applyPauseState(stateData.paused);
     if (stateData.marketStats) marketStatsData = stateData.marketStats;
-    const trades = (stateData.events || []).filter(e =>
-      e.text.includes('купил') || e.text.includes('продал')
-    );
-    dealCount = trades.length;
-    const elDeal = document.getElementById('dealCount');
-    if (elDeal) elDeal.textContent = dealCount;
     renderFeed(stateData.events || []);
   }
 
+  applyPeople(adminData); // нужны цены и список монет
   renderPrices();
   renderCoinParams();
-  fillPlayerSelect();
   fillCompanyOwnerSelect();
   fillUnionMembersSelect();
-  renderBankCard();  // без аргументов — возьмёт из allWallets/allLoans
   await loadExchangeAssets();
-  await loadBotsData();
   fillUnionBotMembersSelect();
   await loadRestrictionsData();
   await loadUnionsData();
@@ -1902,30 +1815,17 @@ async function loadAdminData() {
   await loadContracts();
   await loadFounding();
   await loadAmmData();
-  renderPlayers();
-  renderLoans();
+  renderPeople();
   renderTreemap();
 }
 
 // ── КНОПКИ ───────────────────────────────────────────────────────────────────
 document.getElementById('tickBtn').addEventListener('click', async () => {
   const btn = document.getElementById('tickBtn');
-  btn.disabled = true; btn.textContent = '⏳ Обновление...';
+  btn.disabled = true; btn.textContent = 'Обновление…';
   await api('POST', '/api/admin/tick');
   await loadAdminData();
-  btn.disabled = false; btn.textContent = '🔄 Принудительно обновить цены';
-});
-
-document.getElementById('setCashForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const username = document.getElementById('cashUsername').value;
-  const usd      = parseFloat(document.getElementById('cashAmount').value);
-  if (!username || isNaN(usd)) return;
-  const btn = e.submitter;
-  btn.disabled = true; btn.textContent = '⏳...';
-  await api('POST', '/api/admin/set-cash', { username, usd });
-  await loadAdminData();
-  btn.disabled = false; btn.textContent = 'Применить';
+  btn.disabled = false; btn.textContent = 'Обновить цены сейчас';
 });
 
 document.getElementById('adminLogoutBtn').addEventListener('click', async () => {
@@ -1934,29 +1834,14 @@ document.getElementById('adminLogoutBtn').addEventListener('click', async () => 
 });
 
 // ── SOCKET ───────────────────────────────────────────────────────────────────
-let connectedSockets = 0;
-socket.on('connect', () => {
-  connectedSockets++;
-  const el = document.getElementById('onlineCount');
-  if (el) el.textContent = connectedSockets;
-});
-socket.on('disconnect', () => {
-  connectedSockets = Math.max(0, connectedSockets - 1);
-  const el = document.getElementById('onlineCount');
-  if (el) el.textContent = connectedSockets;
-});
-
 socket.on('priceUpdate', p => {
   prices = p;
   renderPrices();
-  renderPlayers();
-  updateBotTotals();
+  renderPeople();
   loadExchangeAssets();
   COINS.forEach(coin => {
-    const row = document.getElementById(`coin-row-${coin}`);
-    if (row && row.cells[1]) {
-      row.cells[1].textContent = '$' + fmt(prices[coin] || 0, priceDec(coin));
-    }
+    const price = document.querySelector(`#coin-row-${coin} .coin-card-price`);
+    if (price) price.textContent = '$' + fmt(prices[coin] || 0, priceDec(coin));
   });
 });
 
@@ -1969,10 +1854,7 @@ socket.on('ammPoolUpdate', () => loadAmmData());
 socket.on('ammSettingsUpdate', ({ enabled }) => renderAmmStatus(enabled));
 
 // Казна обновляется динамически на каждый тик и после любой операции с кредитами/торговлей
-socket.on('bankUpdate', ({ usd, totalIssued, totalDebt }) => {
-  renderBankCard(usd, totalIssued, totalDebt);
-  loadExchangeAssets();
-});
+socket.on('bankUpdate', () => loadExchangeAssets());
 
 socket.on('coinsUpdated', ({ coins }) => {
   COINS = coins;
@@ -1989,12 +1871,7 @@ socket.on('newEvent', ev => {
         <span class="feed-time">${fmtTime(ev.ts)}</span>
       </div>
     `);
-    if (feed.children.length > 50) feed.lastChild.remove();
-  }
-  if (ev.text.includes('купил') || ev.text.includes('продал')) {
-    dealCount++;
-    const el = document.getElementById('dealCount');
-    if (el) el.textContent = dealCount;
+    if (feed.children.length > 50) feed.lastElementChild.remove();
   }
   // Полную перезагрузку не дёргаем здесь — за реальные изменения баланса/цен
   // уже отвечают свои события (walletUpdate/priceUpdate); лента и так обновилась выше.
@@ -2017,6 +1894,7 @@ api('GET', '/auth/me').then(res => {
   }
   const el = document.getElementById('adminName');
   if (el) el.textContent = res.username;
+  document.getElementById('adminLetter').textContent = res.username.slice(0, 1);
   loadAdminData();
   loadTickSpeed();
   loadInvites();

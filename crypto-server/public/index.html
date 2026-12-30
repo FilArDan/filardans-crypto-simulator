@@ -347,6 +347,7 @@
       </div>
       <div id="contractsEmpty" class="empty-note hidden">Контрактов пока нет.</div>
       <div id="contractsList" class="contract-grid"></div>
+      <p class="hint">Заказы биржи появляются сами. Премию за скорость в них получает только тот, кто сдал товар своего производства.</p>
       <p class="hint">Берёт контракт компания: залог и закупка оплачиваются из её кассы, награда приходит туда же. Не успели в срок — залог достаётся заказчику, купленные монеты остаются на складе компании.</p>
     </div>
     <template id="contractTpl">
@@ -479,7 +480,9 @@
         <label class="fld">Награда (USD, уйдёт из кассы сразу)<input name="reward" type="number" step="any" min="1" required></label>
         <label class="fld">Залог исполнителя (USD)<input name="deposit" type="number" step="any" min="0" value="0"></label>
         <label class="fld">Срок после взятия (часов)<input name="hours" type="number" step="any" min="0.1" max="720" value="24" required></label>
+        <label class="fld">Премия за скорость (%)<input name="premiumPct" type="number" min="0" max="100" step="any" value="0"></label>
       </div>
+      <p class="hint">Премия — прибавка к награде, если сдать в первой половине срока. Она тоже уходит из кассы сразу, а незаработанная возвращается.</p>
       <div class="muted" data-f="hint"></div>
       <div class="err-msg" data-f="error" role="alert"></div>
       <button type="submit" class="btn btn-primary trade-btn-main">Создать контракт</button>

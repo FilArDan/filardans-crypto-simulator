@@ -16,6 +16,7 @@ let allContracts = [];
 let allUnions    = [];
 let ammPools     = [];
 let ammEnabled   = false;
+let autoContracts = {};                              // заказы биржи: настройки и расход за сутки
 let founding     = { settings: {}, applications: [] }; // заявки на компании и их условия
 let gameEvents   = [];
 let COINS      = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'];
@@ -756,6 +757,9 @@ const contractDue  = c => (['active', 'review'].includes(c.status) ? `до ${fmt
 const delivered    = c => (c.type === 'supply' && c.executor ? `сдано ${fmt(c.delivered)} из ${fmt(c.amount)} ${c.coin}` : '');
 
 function renderContracts() {
+  const status = document.getElementById('autoContractsStatus');
+  status.textContent = autoContracts.enabled ? `Заказы биржи за сутки: $${fmt(autoContracts.spent, 0)} из $${fmt(autoContracts.dailyLimit, 0)}` : 'Заказы биржи выключены';
+  status.className   = `chip ${autoContracts.enabled ? 'good' : ''}`;
   const list = [...allContracts].sort((a, b) => (b.status === 'review') - (a.status === 'review'));
   setRows('contractsBody', list.map(c => ({ key: c.id, html: `
     <td class="k-name"><span class="coin-text"><strong>${escapeAttr(c.title)}</strong><span class="coin-name">${delivered(c) || escapeAttr(c.description || '')}</span></span></td>
@@ -765,6 +769,12 @@ function renderContracts() {
     <td class="k-opt2">${contractDue(c)}</td>
     <td>${contractChip(c)}</td>` })), emptyRow(6, 'Контрактов пока нет'));
 }
+
+DIALOG_PREPARE.autoContractsDialog = form => {
+  form.elements.enabled.value = autoContracts.enabled ? '1' : '';
+  for (const key of ['everyHours', 'maxOpen', 'dailyLimit', 'markup', 'premium']) form.elements[key].value = autoContracts[key];
+};
+dialogForm('autoContractsDialog', values => api('POST', '/api/admin/contracts/auto', values), loadAdminData);
 
 (function initContractDialog() {
   const form   = document.querySelector('#contractDialog form');
@@ -1020,6 +1030,7 @@ const contractBody = c => `${c.description ? `<p style="font-size:13px;margin-bo
   <dl class="plain-facts">${factsHtml([
     ['Состояние', contractChip(c)], ['Заказчик', escapeAttr(c.customerLabel)], ['Исполнитель', c.executorLabel ? escapeAttr(c.executorLabel) : '—'],
     ...(delivered(c) ? [['Поставка', delivered(c)]] : []), ['Срок', contractDue(c)],
+    ['Награда', `$${fmt(c.reward)}`], ...(c.premium > 0 ? [['Премия за скорость', c.status === 'done' ? `$${fmt(c.premiumPaid)}` : `до $${fmt(c.premium)}`]] : []),
   ])}</dl>
   ${['active', 'review'].includes(c.status) ? '<div class="btn-row"><button type="button" class="btn btn-ok btn-sm" data-act="resolve" data-id="done">Засчитать</button></div>' : ''}
   ${['open', 'active', 'review'].includes(c.status) ? `<div class="danger-zone"><b>Закрыть без выполнения</b><p>${c.status === 'open' ? 'Награда вернётся заказчику.' : 'Провал отдаёт награду и залог заказчику. Снятие возвращает каждому его деньги.'}</p>
@@ -1346,6 +1357,7 @@ const DATA_SOURCES = {
   '/api/admin/resources':    d => { allResources = d; },
   '/api/admin/services':     d => { allServices = d; },
   '/api/admin/contracts':    d => { allContracts = d; },
+  '/api/admin/contracts/auto': d => { autoContracts = d; },
   '/api/admin/founding':     d => { founding = d; },
   '/api/admin/unions':       d => { allUnions = d; },
   '/api/admin/amm/settings': d => { ammEnabled = d.enabled; },

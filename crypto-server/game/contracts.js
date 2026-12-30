@@ -10,6 +10,10 @@
  * контракта, залог — из кассы исполнителя, когда он его берёт. До завершения
  * обе суммы числятся только в самом контракте.
  *
+ * Премия за скорость (premium) — прибавка к награде, если сдать в первой
+ * половине срока. Заказчик откладывает её вместе с наградой; не заработанная
+ * возвращается ему. Заказы, которые создаёт сама игра (auto), — autoContracts.js.
+ *
  * Состояния: open → active (→ review, только story) → done | failed;
  *            cancelled — снят без последствий: каждому возвращается своё.
  *
@@ -64,20 +68,24 @@ async function customerName(contract) {
 }
 
 // ── Создание ─────────────────────────────────────────────────────────────────
-// username не передан — заказчик биржа, создаёт ГМ
-async function createContract(body, username) {
+// username не передан — заказчик биржа, создаёт ГМ или сама игра (extra.auto)
+async function createContract(body, username, extra = {}) {
   const type = body.type === 'story' ? 'story' : 'supply';
   const customer = username ? (await findOwnCompany(username, body.customer)).ticker : EXCHANGE;
 
   const reward  = Number(body.reward);
   const deposit = Number(body.deposit) || 0;
   const hours   = Number(body.hours);
+  const premiumPct = Number(body.premiumPct) || 0;
   if (!(reward >= 1 && reward <= MAX_REWARD)) throw new Error('Укажи награду: не меньше $1');
   if (!(deposit >= 0 && deposit <= MAX_REWARD)) throw new Error('Неверный залог');
+  if (!(premiumPct >= 0 && premiumPct <= 100)) throw new Error('Премия — от 0 до 100% награды');
   if (!(hours > 0 && hours <= MAX_HOURS)) throw new Error(`Срок — от нуля до ${MAX_HOURS} часов`);
 
+  const premium  = Math.round(reward * premiumPct) / 100;
   const contract = {
-    type, customer, reward, deposit,
+    ...extra,
+    type, customer, reward, deposit, premium,
     durationMs:  Math.round(hours * HOUR_MS),
     description: String(body.description || '').trim().slice(0, 500),
     status:      'open',
@@ -94,7 +102,7 @@ async function createContract(body, username) {
     if (await db.companies.findOne({ ticker: coin })) throw new Error('Поставлять можно только монеты, не акции');
     if (!(amount >= 0.0001) || !Number.isFinite(amount)) throw new Error('Неверное количество');
     if (doc.supply > 0 && amount > doc.supply) throw new Error(`Всего существует ${doc.supply} ${coin}`);
-    Object.assign(contract, { coin, amount, delivered: 0, spent: 0, title: `Поставить ${amount} ${coin}` });
+    Object.assign(contract, { coin, amount, delivered: 0, spent: 0, ownMade: 0, title: `Поставить ${amount} ${coin}` });
   } else {
     contract.title = String(body.title || '').trim().slice(0, 80);
     if (!contract.title) throw new Error('Укажи название задания');
@@ -103,10 +111,10 @@ async function createContract(body, username) {
   const available = customer === EXCHANGE
     ? (await db.wallets.findOne({ username: EXCHANGE }))?.usd || 0
     : (await db.companies.findOne({ ticker: customer })).cash || 0;
-  if (available < reward)
+  if (available < reward + premium)
     throw new Error(`${customer === EXCHANGE ? 'У биржи' : 'В кассе'} только $${available.toFixed(2)}, на награду не хватает`);
 
-  await addMoney(customer, -reward);
+  await addMoney(customer, -(reward + premium));
   return db.contracts.insert(contract);
 }
 
@@ -176,7 +184,7 @@ async function supplyContract(username, id, rawAmount) {
   const complete = amount === left;
   await db.contracts.update({ _id: contract._id }, {
     $set: { delivered: complete ? contract.amount : contract.delivered + amount },
-    $inc: { spent: cost },
+    $inc: { spent: cost, ownMade: company.resource === coin ? fromStock : 0 },
   });
   const updated = await findContract(id);
   return {
@@ -187,7 +195,7 @@ async function supplyContract(username, id, rawAmount) {
 
 async function submitContract(username, id) {
   const { contract } = await findActiveAsExecutor(username, id, 'story');
-  await db.contracts.update({ _id: contract._id }, { $set: { status: 'review' } });
+  await db.contracts.update({ _id: contract._id }, { $set: { status: 'review', submittedAt: Date.now() } });
   return findContract(id);
 }
 
@@ -209,13 +217,25 @@ async function resolveContract(id, result) {
   return closeContract(contract, result);
 }
 
+// Сколько премии заработано. Срок берём от конца: пауза в игре его отодвигает
+function earnedPremium(contract) {
+  const { premium = 0, deadline, durationMs, submittedAt } = contract;
+  if (!premium || (submittedAt || Date.now()) > deadline - durationMs / 2) return 0;
+  // Заказ биржи поощряет производство: перекупщику премия не положена
+  const share = contract.auto ? Math.min(1, contract.ownMade / contract.amount) : 1;
+  return Math.round(premium * share * 100) / 100;
+}
+
 // ── Завершение: единственное место, откуда награда и залог уходят дальше ─────
 async function closeContract(contract, result) {
-  const { customer, executor, reward, deposit, coin, delivered } = contract;
+  const { customer, executor, reward, deposit, coin, delivered, premium = 0 } = contract;
+  const premiumPaid = result === 'done' ? earnedPremium(contract) : 0;
   // Сначала статус: при сбое посередине повторная выплата страшнее недоплаты
-  await db.contracts.update({ _id: contract._id }, { $set: { status: result, closedAt: Date.now() } });
+  await db.contracts.update({ _id: contract._id }, { $set: { status: result, closedAt: Date.now(), premiumPaid } });
 
   await addMoney(result === 'done' ? executor : customer, reward);
+  await addMoney(executor, premiumPaid);
+  await addMoney(customer, premium - premiumPaid);
   if (executor) await addMoney(result === 'failed' ? customer : executor, deposit);
   if (delivered > 0) await addCoins(result === 'done' ? customer : executor, coin, delivered);
   return findContract(contract._id);
@@ -240,7 +260,7 @@ async function processContracts(io) {
 }
 
 const RESULT_TEXT = {
-  done:      c => `${c.executor} выполнила контракт «${c.title}» и получила $${c.reward.toFixed(2)}`,
+  done:      c => `${c.executor} выполнила контракт «${c.title}» и получила $${(c.reward + c.premiumPaid).toFixed(2)}${c.premiumPaid > 0 ? ', включая премию за скорость' : ''}`,
   failed:    c => `${c.executor} сорвала контракт «${c.title}»${c.deposit > 0 ? `, залог $${c.deposit.toFixed(2)} достался заказчику` : ''}`,
   cancelled: c => `Контракт «${c.title}» снят`,
 };
@@ -331,7 +351,7 @@ async function listContracts(username) {
 
 // Строка для ленты о новом контракте
 const createdText = async c =>
-  `Новый контракт «${c.title}»: заказчик — ${await customerName(c)}, награда $${c.reward.toFixed(2)}`;
+  `Новый контракт «${c.title}»: заказчик — ${await customerName(c)}, награда $${c.reward.toFixed(2)}${c.premium > 0 ? `, премия за скорость до $${c.premium.toFixed(2)}` : ''}`;
 
 module.exports = {
   createdText,

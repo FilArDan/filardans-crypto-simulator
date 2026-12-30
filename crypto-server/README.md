@@ -27,7 +27,7 @@ bash scripts/set-password.sh WARDEN   # сменить пароль админа
 | Кредиты, переводы, валюта игрока | `bank` | `bank`, `admin/players` | `bank` |
 | Компании и заявки | `companies`, `founding` | `companies`, `admin/companies` | `companies`, `company` |
 | Заводы, услуги, рецепты | `production`, `services`, `recipes` | `companies`, `admin/companies` | `company` |
-| Контракты | `contracts` | `companies`, `admin/companies` | `contracts` |
+| Контракты, заказы биржи | `contracts`, `autoContracts` | `companies`, `admin/companies` | `contracts` |
 | Союзы и запреты | `unions` | `companies`, `admin/unions` | |
 | Боты | `bots` | `admin/bots` | |
 | Лента, уведомления, оповещения о цене | `events`, `alerts` | `notifications` | `notifications`, `home` |

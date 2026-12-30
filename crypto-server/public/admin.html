@@ -331,7 +331,11 @@
 
   <!-- ═══════════════════ КОНТРАКТЫ ═══════════════════ -->
   <section class="admin-section" id="section-contracts" hidden>
-    <div class="list-bar"><button class="btn btn-primary btn-sm" type="button" data-open="contractDialog">Создать контракт</button></div>
+    <div class="list-bar">
+      <span class="chip" id="autoContractsStatus"></span>
+      <button class="btn btn-secondary btn-sm" type="button" data-open="autoContractsDialog">Заказы биржи</button>
+      <button class="btn btn-primary btn-sm" type="button" data-open="contractDialog">Создать контракт</button>
+    </div>
     <table class="asset-list-table admin-table">
       <thead><tr><th class="k-name">Контракт</th><th class="k-pre k-text k-opt">Заказчик</th><th class="k-pre k-text k-opt">Исполнитель</th><th class="k-sum k-opt3">Награда</th><th class="k-date k-opt2">Срок</th><th class="k-sum">Состояние</th></tr></thead>
       <tbody id="contractsBody"></tbody>
@@ -557,11 +561,31 @@
     <div class="g2">
       <label class="fld">Награда ($)<input name="reward" type="number" min="1" step="any" required></label>
       <label class="fld">Залог ($)<input name="deposit" type="number" min="0" step="any" value="0" required></label>
+      <label class="fld">Премия за скорость (%)<input name="premiumPct" type="number" min="0" max="100" step="any" value="0"></label>
     </div>
+    <p class="hint">Премия — прибавка к награде, если сдать в первой половине срока.</p>
     <p class="hint">Награда сразу списывается с биржи, залог — с кассы исполнителя. Не успел в срок — обе суммы достаются заказчику.</p>
     <p class="hint live-hint"></p>
     <div class="err-msg" role="alert"></div>
     <button type="submit" class="btn btn-primary trade-btn-main">Создать контракт</button>
+  </form>
+</dialog>
+
+<dialog id="autoContractsDialog" class="quick-buy wide-dialog">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Заказы биржи</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <p class="hint">Биржа сама заказывает у компаний ресурсы, чаще те, что уже производят. Деньги идут с её счёта, товар она получает взамен.</p>
+    <div class="g2">
+      <label class="fld">Создавать заказы<select name="enabled"><option value="1">Да</option><option value="">Нет</option></select></label>
+      <label class="fld">Новый заказ раз в (часов)<input name="everyHours" type="number" min="0.1" max="168" step="any" required></label>
+      <label class="fld">Свободных заказов не больше<input name="maxOpen" type="number" min="1" max="20" step="1" required></label>
+      <label class="fld">Предел расходов в сутки ($)<input name="dailyLimit" type="number" min="100" step="any" required></label>
+      <label class="fld">Награда выше рынка на (%)<input name="markup" type="number" min="0" max="100" step="any" required></label>
+      <label class="fld">Премия за скорость (%)<input name="premium" type="number" min="0" max="100" step="any" required></label>
+    </div>
+    <p class="hint">Один заказ занимает не больше трети предела. Товар, купленный на бирже, премию не приносит. Если заказ за сутки никто не взял, он снимается.</p>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Сохранить</button>
   </form>
 </dialog>
 

@@ -112,6 +112,12 @@ function range24(coin, price, now = Date.now()) {
   return { high, low };
 }
 
+// Средняя цена за сутки; null, если истории нет
+function averagePrice24(coin, now = Date.now()) {
+  const points = (priceSeries.get(coin) || []).filter(x => x.t > now - DAY_MS);
+  return points.length ? points.reduce((sum, x) => sum + x.p, 0) / points.length : null;
+}
+
 // ── График на странице актива ────────────────────────────────────────────────
 // Период → шаг свечи; шаг подобран так, чтобы на экране было 200–400 свечей
 const MINUTE = 60_000;
@@ -164,4 +170,4 @@ function allSparklines() {
   return Object.fromEntries([...priceSeries.keys()].map(coin => [coin, sparkline(coin)]));
 }
 
-module.exports = { loadMarketHistory, recordTick, saveVolumes, changeOver, volume24, range24, getCandles, allSparklines, HOUR_MS, DAY_MS };
+module.exports = { loadMarketHistory, recordTick, saveVolumes, changeOver, volume24, range24, averagePrice24, getCandles, allSparklines, HOUR_MS, DAY_MS };

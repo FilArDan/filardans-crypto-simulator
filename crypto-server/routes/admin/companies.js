@@ -3,6 +3,7 @@ const { db, getAllCoins } = require('../../db');
 const { cancelOrdersForCoin } = require('../../game/orders');
 const { createCompany, updateCompany, listCompanies, adjustCompanyCash, closeCompany } = require('../../game/companies');
 const contracts = require('../../game/contracts');
+const autoContracts = require('../../game/autoContracts');
 const production = require('../../game/production');
 const services = require('../../game/services');
 const { addCompanyUnionListing, removeCompanyUnionListing } = require('../../game/unions');
@@ -166,6 +167,12 @@ router.get('/admin/contracts', auth, adminOnly, async (req, res) => {
     res.json(await contracts.listContracts());
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
+
+router.get('/admin/contracts/auto', auth, adminOnly, async (req, res) => {
+  try { res.json(await autoContracts.describe()); }
+  catch(e) { res.status(500).json({ error: e.message }); }
+});
+router.post('/admin/contracts/auto', auth, adminOnly, companyAction(async req => { await autoContracts.setSettings(req.body); }));
 
 router.post('/admin/contract/create', auth, adminOnly, companyAction(async req =>
   contracts.createdText(await contracts.createContract(req.body))));

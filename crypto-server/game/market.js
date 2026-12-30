@@ -181,6 +181,7 @@ async function tick(io) {
   const { processCompanies } = require('./companies');
   await processCompanies(io);
   await require('./contracts').processContracts(io);
+  await require('./autoContracts').processAutoContracts(io);
   await require('./production').processProduction(io);
   await require('./alerts').checkAlerts(io, updatedPrices);
 

@@ -77,6 +77,16 @@ function fillOptions(select, options) {
   select.dataset.key = key;
 }
 
+// Премия за скорость: сколько ещё можно успеть заработать или сколько заработано
+function premiumText(c) {
+  if (!(c.premium > 0)) return '';
+  if (c.status === 'done') return c.premiumPaid > 0 ? fmtRef(c.premiumPaid) : 'не заработана';
+  if (c.status === 'open') return `до ${fmtRef(c.premium)}, если сдать за ${fmtDuration(c.durationMs / 2)}`;
+  if (c.status !== 'active') return '';
+  const left = c.deadline - c.durationMs / 2 - Date.now();
+  return left > 0 ? `до ${fmtRef(c.premium)}, осталось ${fmtDuration(left)}` : 'время вышло';
+}
+
 function renderContractCard(entry, own) {
   const { card, contract: c } = entry;
   const set = (field, text) => {
@@ -97,6 +107,7 @@ function renderContractCard(entry, own) {
     ['Заказчик', escapeAttr(c.customerLabel)],
     ['Исполнитель', c.executorLabel && escapeAttr(c.executorLabel)],
     ['Срок', c.status === 'open' ? fmtDuration(c.durationMs) : c.status === 'active' && `осталось ${fmtDuration(c.deadline - Date.now())}`],
+    ['Премия за скорость', premiumText(c)],
     ['Сдано', c.type === 'supply' && c.executor && `${fmtAmount(c.delivered)} из ${fmtGoods(c.amount, c.coin)}`],
     ['Закупка остатка сейчас', live && left > 0 && fmtRef(supplyCost(c, left).cost)],
   ]);
@@ -177,6 +188,7 @@ async function runContractAction(entry) {
     const res = await api('POST', '/api/contract/create', Object.fromEntries(new FormData(form)));
     if (res.error) { err.textContent = res.error; return; }
     ['amount', 'title', 'description', 'reward'].forEach(name => { field[name].value = ''; });
+    field.premiumPct.value = 0;
     update();
     document.getElementById('contractDialog').close();
     await refreshCompanies();

@@ -22,35 +22,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css" />
   <style>
-    .coin-slider { width: 110px; accent-color: var(--pri); }
-    .drift-lbl   { min-width: 44px; font-size: 12px; font-variant-numeric: tabular-nums; }
-    .vol-lbl     { min-width: 36px; font-size: 12px; font-variant-numeric: tabular-nums; }
-    .create-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-    .create-grid label.fld { margin: 0; }
-    .tag-custom {
-      display: inline-block;
-      padding: 1px 6px;
-      border-radius: 4px;
-      font-size: 11px;
-      font-weight: 600;
-      background: color-mix(in oklch, var(--pri) 15%, transparent);
-      color: var(--pri);
-      margin-left: 6px;
-      vertical-align: middle;
-    }
-
     /* Пауза */
-    .pause-bar {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      flex-wrap: wrap;
-    }
     .pause-status {
       display: inline-flex;
       align-items: center;
@@ -79,26 +51,6 @@
       50%       { opacity: 0.3; }
     }
 
-    /* Параметры монет — карточка на монету вместо тесной таблицы */
-    .coin-params-list { display: flex; flex-direction: column; gap: 10px; }
-    .coin-card { background: var(--sf2); border: 1px solid var(--bd); border-radius: 10px; overflow: hidden; }
-    .coin-card-summary {
-      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-      padding: 12px 16px; cursor: pointer; user-select: none;
-    }
-    .coin-card-summary:hover { background: var(--sf3); }
-    .coin-card-title { font-weight: 700; font-size: 15px; min-width: 90px; display: flex; align-items: center; gap: 8px; }
-    .coin-icon { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; flex-shrink: 0; background: var(--sf3); }
-
-    .coin-card-price { font-variant-numeric: tabular-nums; color: var(--mu); min-width: 90px; }
-    .coin-card-quick { display: flex; gap: 12px; font-size: 12px; flex: 1; }
-    .coin-card-toggle {
-      margin-left: auto; border: 1px solid var(--bd); background: var(--sf);
-      border-radius: 8px; width: 30px; height: 30px; font-size: 14px; cursor: pointer;
-    }
-    .coin-card-toggle:hover { border-color: var(--pri); color: var(--pri); }
-    .coin-card-body { padding: 4px 16px 16px; border-top: 1px solid var(--bd); }
-
     /* Меню: группы в шапке, разделы вкладками под ней */
     .top-nav .side-link { color: inherit; text-decoration: none; position: relative; }
     .top-nav .side-link.active { color: var(--pri); }
@@ -112,7 +64,7 @@
     .admin-section { margin-top: 16px; }
     .app-main > .admin-section#section-overview { margin-top: 0; }
     .admin-section > *:first-child { margin-top: 0 !important; }
-    .admin-section > .card + .card { margin-top: 14px; }
+    .admin-section > .card { margin-bottom: 14px; }
     .admin-head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
     @media (min-width: 961px) { .top-nav + .admin-head-right { margin-left: 0; } }
     @media (max-width: 960px) { .side-link .nav-badge { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; } }
@@ -135,30 +87,35 @@
     /* Списки */
     .list-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; }
     .list-bar input[type=search] { width: 260px; }
-    .list-bar .btn { margin-left: auto; }
+    .list-bar .btn-primary { margin-left: auto; }
     .admin-table td { font-variant-numeric: tabular-nums; }
     .admin-table :is(th, td):not(.k-name, .k-text) { text-align: right; }
     .admin-table .coin-text strong { overflow: hidden; text-overflow: ellipsis; }
     .admin-table .btn-sm { padding: 6px 11px; font-size: 12px; }
     .k-sum { width: 160px; } .k-pre { width: 160px; } .k-qty { width: 130px; } .k-date { width: 130px; }
-    .k-act { width: 230px; } .k-code { width: 170px; } .k-left { width: 100px; }
+    .k-num { width: 125px; } .k-act { width: 230px; } .k-code { width: 170px; } .k-left { width: 100px; }
     .asset-row:focus-visible { outline-offset: -2px; }
     @media (max-width: 1000px) { .k-opt { display: none; } }
     @media (max-width: 760px) { .k-opt2 { display: none; } .k-sum { width: 130px; } .k-act { width: 130px; } .k-act .btn { display: block; width: 100% !important; margin: 4px 0; } }
     @media (max-width: 560px) {
       .k-opt3 { display: none; } .k-sum { width: 118px; } .k-qty { width: 100px; } .k-act { width: 118px; }
-      .list-bar input[type=search] { width: 100%; } .list-bar .btn { margin-left: 0; }
+      .list-bar input[type=search] { width: 100%; } .list-bar .btn-primary { margin-left: 0; }
     }
 
-    /* Окно игрока или бота */
-    .person-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 14px 0; }
-    .person-facts div { padding: 8px 10px; border-radius: 8px; background: var(--sf2); }
-    .person-facts dt { font-size: 12px; color: var(--mu); }
-    .person-facts dd { margin: 0; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
-    #personTabs { overflow-x: auto; scrollbar-width: none; margin-bottom: 14px; }
-    #personTabs button { white-space: nowrap; flex-shrink: 0; margin-bottom: 0; }
-    #personBody { min-height: 220px; }
-    #personBody .hint { margin: 0; }
+    /* Окно настроек: игрок, бот, монета, компания, ресурс, контракт, союз */
+    .item-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 14px 0; }
+    .item-facts div { padding: 8px 10px; border-radius: 8px; background: var(--sf2); }
+    .item-facts dt { font-size: 12px; color: var(--mu); }
+    .item-facts dd { margin: 0; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    #itemTabs { overflow-x: auto; scrollbar-width: none; margin-bottom: 14px; }
+    #itemTabs button { white-space: nowrap; flex-shrink: 0; margin-bottom: 0; }
+    #itemBody { min-height: 220px; }
+    #itemBody .hint { margin: 0; }
+    #itemBody form + form, #itemBody form + .btn-row { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--bd); }
+    #itemBody h3, dialog h3 { font-size: 13px; margin-top: 4px; }
+    .fld > .hint, dialog .hint { margin-top: 0; font-weight: 400; }
+    .input-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px auto; gap: 8px; margin-bottom: 8px; }
+    .chip.warn { color: var(--warn); }
     .input-box > span:first-child { min-width: 70px; }
     .preset-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; }
     .preset-option { padding: 11px 13px; border: 1px solid var(--bd); border-radius: 10px; background: var(--sf2); text-align: left; font-size: 13px; }
@@ -168,7 +125,7 @@
     .ban-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--bd); font-size: 13px; }
     .danger-zone { margin-top: 18px; padding: 14px; border: 1px solid color-mix(in srgb, var(--dan) 45%, var(--bd)); border-radius: 10px; }
     .danger-zone p { margin: 4px 0 12px; font-size: 13px; color: var(--mu); }
-    .person-msg { margin-top: 10px; }
+    .item-msg { margin-top: 10px; }
   </style>
 </head>
 <body>
@@ -326,7 +283,7 @@
   <section class="admin-section" id="section-invites" hidden>
     <div class="list-bar">
       <span class="chip" id="registrationStatus">Регистрация: …</span>
-      <button class="btn btn-secondary btn-sm" type="button" id="registrationToggle" style="margin-left:0" disabled>…</button>
+      <button class="btn btn-secondary btn-sm" type="button" id="registrationToggle" disabled>…</button>
       <button class="btn btn-primary btn-sm" type="button" data-open="inviteDialog">Создать приглашение</button>
     </div>
     <div id="inviteError" class="err-msg" role="alert"></div>
@@ -339,367 +296,101 @@
 
   <!-- ═══════════════════ КОМПАНИИ ═══════════════════ -->
   <section class="admin-section" id="section-companies" hidden>
-
-    <div class="card">
-      <h2>📨 Заявки игроков</h2>
-      <div class="lbl" style="margin-bottom:14px">
-        Игрок просит создать компанию, деньги спишутся после вашего одобрения: вложение — в кассу, сбор — бирже. Игроку достаётся половина акций, 7 дней их нельзя продать, потом каждый день освобождается десятая часть. У игрока может быть только одна компания.
-      </div>
-      <div style="overflow-x:auto">
-        <table>
-          <thead><tr><th>Игрок</th><th>Компания</th><th>Производит</th><th>Доступ</th><th>Вложит</th><th>Сбор</th><th></th></tr></thead>
-          <tbody id="applicationsBody"></tbody>
-        </table>
-      </div>
-      <form id="foundingSettings" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:14px">
-        <label class="fld" style="margin:0">Принимать заявки<select name="enabled" style="width:110px"><option value="1">Да</option><option value="">Нет</option></select></label>
-        <label class="fld" style="margin:0">Сбор ($)<input name="fee" type="number" min="0" step="any" required style="width:130px"></label>
-        <label class="fld" style="margin:0">Вложить не меньше ($)<input name="min" type="number" min="100" step="any" required style="width:150px"></label>
-        <label class="fld" style="margin:0">Вложить не больше ($)<input name="max" type="number" min="100" step="any" required style="width:150px"></label>
-        <button class="btn btn-secondary btn-sm" type="submit">Сохранить</button>
-      </form>
+    <section class="card" id="applicationsCard" hidden>
+      <h2>Заявки игроков</h2>
+      <table class="asset-list-table admin-table">
+        <thead><tr><th class="k-name">Компания</th><th class="k-num k-text k-opt2">Производит</th><th class="k-num k-text k-opt">Доступ</th><th class="k-sum">Вложит</th><th class="k-num k-opt3">Сбор</th><th class="k-act"></th></tr></thead>
+        <tbody id="applicationsBody"></tbody>
+      </table>
+      <p class="hint">После одобрения вложенное уйдёт в кассу компании, сбор — бирже. Игрок получит половину акций, первые 7 дней их нельзя продать.</p>
+    </section>
+    <div class="list-bar">
+      <span class="chip" id="foundingStatus"></span>
+      <button class="btn btn-secondary btn-sm" type="button" data-open="foundingDialog">Условия заявок</button>
+      <button class="btn btn-primary btn-sm" type="button" data-open="companyDialog">Основать компанию</button>
     </div>
-
-    <div class="card">
-      <h2>🏢 Компании</h2>
-      <div class="lbl" style="margin-bottom:14px">
-        Компания — актив вроде монеты: торгуется на общей бирже через обычную сделку/лимитку.
-        Отличие — у неё есть игрок-владелец и касса. Раз в час 1% кассы уходит держателям акций, часть за акции на бирже остаётся в кассе.
-        Владелец покупает свою долю по стартовой цене, деньги идут в кассу. Ещё её пополняют взносы игроков, половина комиссии за торговлю акциями и оплата от биржи (не платится, пока у биржи меньше $500 000).
-      </div>
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Тикер</th><th>Название</th><th>Владелец</th><th>Доступ</th><th>Цена</th><th>Маркеткап</th>
-              <th>Касса</th><th>От биржи/тик</th><th></th>
-            </tr>
-          </thead>
-          <tbody id="companiesBody"></tbody>
-        </table>
-      </div>
-
-      <!-- Создать компанию -->
-      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">
-        <div style="font-weight:600;font-size:13px;margin-bottom:10px">➕ Основать компанию</div>
-        <form id="createCompanyForm">
-          <div class="create-grid">
-            <label class="fld">Тикер *
-              <input id="newCompanyTicker" type="text" maxlength="8" placeholder="NZOIL" required
-                style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')">
-            </label>
-            <label class="fld">Название *
-              <input id="newCompanyName" type="text" maxlength="40" placeholder="Новозарийская нефть" required>
-            </label>
-            <label class="fld">Владелец *
-              <select id="newCompanyOwner"></select>
-            </label>
-            <label class="fld">Доступ к акциям
-              <select id="newCompanyAccess">
-                <option value="private">Закрытая: владелец и союзы</option>
-                <option value="public">Открытая: все игроки и боты</option>
-              </select>
-            </label>
-            <label class="fld">Всего акций
-              <input id="newCompanyShares" type="number" min="1" step="1" value="1000">
-            </label>
-            <label class="fld">Стартовая цена ($)
-              <input id="newCompanyPrice" type="number" min="0.0001" step="any" value="10">
-            </label>
-            <label class="fld">Доля владельца при основании (%)
-              <input id="newCompanyStatePct" type="number" min="0" max="100" step="1" value="50">
-            </label>
-            <label class="fld">Капитал сверх платы за долю ($)
-              <input id="newCompanyCapital" type="number" min="0" step="any" value="0">
-            </label>
-            <label class="fld">Оплата от биржи за тик ($)
-              <input id="newCompanyRevenue" type="number" min="0" step="any" value="0">
-            </label>
-            <label class="fld">Волатильность (%)
-              <input id="newCompanyVol" type="number" min="0.5" max="30" step="0.5" value="3">
-            </label>
-            <label class="fld">Иконка (URL)
-              <input id="newCompanyIcon" type="url" placeholder="https://.../logo.png" maxlength="500">
-            </label>
-          </div>
-          <div id="companyCostHint" class="lbl-inline" style="margin:8px 0"></div>
-          <button class="btn btn-secondary" type="submit" id="createCompanyBtn">🏢 Основать компанию</button>
-        </form>
-      </div>
-    </div>
-
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-name">Компания</th><th class="k-num">Цена</th><th class="k-sum k-opt3">Касса</th><th class="k-sum k-opt2">Капитализация</th><th class="k-pre k-text k-opt">Производит</th><th class="k-num k-text k-opt">Доступ</th></tr></thead>
+      <tbody id="companiesBody"></tbody>
+    </table>
+    <p class="hint">Раз в час 1% кассы уходит держателям акций. Касса пополняется покупкой доли, взносами, половиной комиссии за торговлю акциями и оплатой от биржи.</p>
   </section>
+
 
   <!-- ═══════════════════ РЕСУРСЫ ═══════════════════ -->
   <section class="admin-section" id="section-resources" hidden>
-
-    <div class="card">
-      <h2>🏭 Ресурсы и производство</h2>
-      <div class="lbl" style="margin-bottom:14px">
-        Ресурс торгуется как монета. Кто его производит, выбираете вы в разделе «Компании». Владелец строит предприятие на деньги кассы: уровень 1 стоит одну цену постройки, каждый следующий — в 1,5 раза дороже предыдущего, всего их 10. Раз в час товар приходит на склад компании, расходы уходят бирже. Товар берётся из хранилища монеты, потраченное сырьё возвращается в своё хранилище.
-      </div>
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr><th>Ресурс</th><th>Цена</th><th>В хранилище</th><th>Выпуск в час</th><th>Расходы на единицу</th><th>Сырьё на единицу</th><th>Постройка</th><th>Прибыль в час</th><th></th></tr>
-          </thead>
-          <tbody id="resourcesBody"></tbody>
-        </table>
-      </div>
-
-      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">
-        <div style="font-weight:600;font-size:13px;margin-bottom:10px">🏦 Расширить хранилище</div>
-        <form id="expandForm">
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <select id="expandTicker" aria-label="Ресурс" style="width:210px"></select>
-            <input id="expandAmount" type="number" min="0.0001" step="any" required placeholder="сколько добавить" aria-label="сколько добавить" style="width:180px">
-            <button class="btn btn-secondary" type="submit">Расширить</button>
-          </div>
-          <div id="expandHint" class="lbl-inline" style="margin:8px 0"></div>
-        </form>
-      </div>
-
-      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">
-        <div style="font-weight:600;font-size:13px;margin-bottom:10px">➕ Создать или изменить ресурс</div>
-        <form id="resourceForm">
-          <div class="create-grid">
-            <label class="fld">Тикер * <input name="ticker" type="text" maxlength="8" placeholder="OIL" required style="text-transform:uppercase"></label>
-            <label class="fld">Название <input name="name" type="text" maxlength="40" placeholder="Нефть"></label>
-            <label class="fld" data-new>Начальная цена ($) * <input name="price" type="number" min="0.0001" step="any"></label>
-            <label class="fld" data-new>Волатильность (%) <input name="vol" type="number" min="0.5" max="30" step="any" value="2"></label>
-            <label class="fld" data-new>Ликвидность <input name="liquidity" type="number" min="0.05" max="20" step="any" value="0.25"></label>
-            <label class="fld" data-new>Тираж <input name="supply" type="number" min="1" step="any" value="50000"></label>
-            <label class="fld">Единица измерения <input name="unit" type="text" maxlength="12" placeholder="барр., кг, т" list="unitOptions"></label>
-            <datalist id="unitOptions"><option value="барр."><option value="т"><option value="кг"><option value="г"><option value="унц."><option value="л"><option value="м³"><option value="шт."></datalist>
-            <label class="fld">Выпуск в час на уровень <input name="perHour" type="number" min="0.0001" step="any" required></label>
-            <label class="fld">Расходы на единицу ($) <input name="unitCost" type="number" min="0" step="any" required></label>
-            <label class="fld">Постройка ($) <input name="buildCost" type="number" min="0" step="any" required></label>
-          </div>
-          <div style="font-weight:600;font-size:13px;margin:12px 0 8px">Сырьё на единицу продукции</div>
-          <div id="resourceInputs" class="stack"></div>
-          <button class="btn btn-secondary btn-sm" type="button" id="addResourceInput" style="margin-top:8px">➕ Добавить сырьё</button>
-          <div id="resourceHint" class="lbl-inline" style="margin:8px 0"></div>
-          <button class="btn btn-secondary" type="submit">🏭 Сохранить ресурс</button>
-        </form>
-      </div>
-    </div>
-
+    <div class="list-bar"><button class="btn btn-primary btn-sm" type="button" data-open="resourceDialog">Создать ресурс</button></div>
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-name">Ресурс</th><th class="k-num">Цена</th><th class="k-num k-opt3">Прибыль в час</th><th class="k-num k-opt2">Выпуск в час</th><th class="k-pre k-opt">Постройка</th><th class="k-pre k-opt">В хранилище</th></tr></thead>
+      <tbody id="resourcesBody"></tbody>
+    </table>
+    <p class="hint">Прибыль посчитана для завода первого уровня по нынешним ценам. Уровень 1 стоит одну цену постройки, каждый следующий в 1,5 раза дороже, всего их 10. Кто что производит, выбирается в окне компании.</p>
   </section>
+
 
   <!-- ═══════════════════ КОНТРАКТЫ ═══════════════════ -->
   <section class="admin-section" id="section-contracts" hidden>
-
-    <div class="card">
-      <h2>📜 Контракты</h2>
-      <div class="lbl" style="margin-bottom:14px">
-        Награда списывается с биржи сразу. Контракт берёт владелец компании, залог уходит из её кассы. Поставку игра засчитывает сама, как только сданы все монеты, они переходят бирже.
-        Сюжетное задание закрываете вы. Не успели в срок — награда и залог достаются заказчику. Пока исполнитель ждёт вашего решения или игра стоит на паузе дольше 10 минут, срок не идёт.
-      </div>
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr><th>Контракт</th><th>Заказчик</th><th>Исполнитель</th><th>Награда</th><th>Залог</th><th>Состояние</th><th></th></tr>
-          </thead>
-          <tbody id="contractsBody"></tbody>
-        </table>
-      </div>
-
-      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">
-        <div style="font-weight:600;font-size:13px;margin-bottom:10px">➕ Новый контракт от биржи</div>
-        <form id="createContractForm">
-          <div class="create-grid">
-            <label class="fld">Вид
-              <select name="type">
-                <option value="supply">Поставка монет</option>
-                <option value="story">Сюжетное задание</option>
-              </select>
-            </label>
-            <label class="fld" data-for="supply">Монета <select name="coin"></select></label>
-            <label class="fld" data-for="supply">Количество <input name="amount" type="number" min="0.0001" step="any" placeholder="1000"></label>
-            <label class="fld" data-for="story" hidden>Название <input name="title" type="text" maxlength="80" placeholder="Охранять караван"></label>
-            <label class="fld">Описание <input name="description" type="text" maxlength="500"></label>
-            <label class="fld">Награда ($) <input name="reward" type="number" min="1" step="any" required></label>
-            <label class="fld">Залог ($) <input name="deposit" type="number" min="0" step="any" value="0"></label>
-            <label class="fld">Срок после взятия (часов) <input name="hours" type="number" min="0.1" max="720" step="any" value="24" required></label>
-          </div>
-          <div id="contractHint" class="lbl-inline" style="margin:8px 0"></div>
-          <button class="btn btn-secondary" type="submit">📜 Создать контракт</button>
-        </form>
-      </div>
-    </div>
-
+    <div class="list-bar"><button class="btn btn-primary btn-sm" type="button" data-open="contractDialog">Создать контракт</button></div>
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-name">Контракт</th><th class="k-pre k-text k-opt">Заказчик</th><th class="k-pre k-text k-opt">Исполнитель</th><th class="k-sum k-opt3">Награда</th><th class="k-date k-opt2">Срок</th><th class="k-sum">Состояние</th></tr></thead>
+      <tbody id="contractsBody"></tbody>
+    </table>
+    <p class="hint">Поставку игра засчитывает сама, когда сданы все монеты. Сюжетное задание закрываете вы.</p>
   </section>
 
 
   <!-- ═══════════════════ СОЮЗЫ ═══════════════════ -->
   <section class="admin-section" id="section-unions" hidden>
-
-    <div class="card">
-      <h2>🤝 Союзы</h2>
-      <div class="lbl" style="margin-bottom:14px">
-        Союз — просто группа игроков, без своего токена/резерва. Единственный эффект: компания, вынесенная на биржу союза (в разделе «Компании»), становится доступна всем его участникам, а не только владельцу. Ботов тоже можно добавлять в союз — тогда они начинают торговать компаниями, вынесенными на его биржу, и своей активностью двигают их цену, как и обычные компании.
-      </div>
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr><th>Код</th><th>Название</th><th>Участники</th><th></th></tr>
-          </thead>
-          <tbody id="unionsBody"></tbody>
-        </table>
-      </div>
-
-      <!-- Создать союз -->
-      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--bd)">
-        <div style="font-weight:600;font-size:13px;margin-bottom:10px">➕ Создать союз</div>
-        <form id="createUnionForm">
-          <div class="create-grid">
-            <label class="fld">Код *
-              <input id="newUnionCode" type="text" maxlength="12" placeholder="NORTHPACT" required
-                style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')">
-            </label>
-            <label class="fld">Название *
-              <input id="newUnionName" type="text" maxlength="40" placeholder="Северный пакт" required>
-            </label>
-          </div>
-          <label class="fld" style="margin-bottom:12px">Участники (игроки) *
-            <select id="newUnionMembers" multiple style="min-height:90px"></select>
-          </label>
-          <label class="fld" style="margin-bottom:12px">Боты (необязательно)
-            <select id="newUnionBotMembers" multiple style="min-height:70px"></select>
-          </label>
-          <button class="btn btn-secondary" type="submit" id="createUnionBtn">🤝 Создать союз</button>
-        </form>
-      </div>
-    </div>
-
+    <div class="list-bar"><button class="btn btn-primary btn-sm" type="button" data-open="unionDialog">Создать союз</button></div>
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-name">Союз</th><th class="k-num">Игроков</th><th class="k-num">Ботов</th><th class="k-num k-opt3">Компаний</th></tr></thead>
+      <tbody id="unionsBody"></tbody>
+    </table>
+    <p class="hint">Участники союза могут покупать акции закрытых компаний, которые вынесены на его биржу. Боты в союзе тоже начинают ими торговать.</p>
   </section>
 
 
-  <!-- ═══════════════════ КОНТРОЛЬ РЫНКА ═══════════════════ -->
+  <!-- ═══════════════════ МОНЕТЫ ═══════════════════ -->
   <section class="admin-section" id="section-market" hidden>
-
-    <!-- ПАРАМЕТРЫ МОНЕТ -->
-    <div class="card" id="coinParamsWrap">
-      <h2>⚙️ Параметры монет</h2>
-      <div id="coinParamsBody" class="coin-params-list"></div>
-      <div class="lbl" style="margin-top:8px">
-        🔵 <b>Волатильность</b> — разброс цены за тик.&nbsp;&nbsp;
-        🟢 <b>Тренд</b> — постоянный рост или падение.&nbsp;&nbsp;
-        ⚪ <b>Max Supply</b> — общий тираж (изменение сохраняет капитализацию).&nbsp;&nbsp;
-        🏦 <b>Хранилище</b> — часть Max Supply, ещё не выпущенная на биржу; выпускай постепенно, если торговля застаивается.&nbsp;&nbsp;
-        🗑️ Удалить можно <b>любую</b> монету; базовые (BTC, ETH...) можно потом создать заново через форму ниже.
-      </div>
+    <div class="list-bar">
+      <div class="seg" id="assetTypes"></div>
+      <button class="btn btn-primary btn-sm" type="button" data-open="coinDialog">Создать монету</button>
     </div>
-
-
-    <!-- СОЗДАТЬ МОНЕТУ -->
-    <div class="card section-gap">
-      <h2>✨ Создать / восстановить монету</h2>
-      <div class="lbl" style="margin-bottom:12px">Введи тикер базовой монеты (BTC, ETH, SOL, XRP, DOGE) — параметры подставятся автоматически. Или придумай свой тикер для кастомной монеты.</div>
-      <form id="createCoinForm">
-        <div class="create-grid">
-          <label class="fld">Тикер *
-            <input id="newTicker" type="text" maxlength="8" placeholder="MEME" required
-              style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')">
-          </label>
-          <label class="fld">Название
-            <input id="newName" type="text" maxlength="32" placeholder="MemeToken">
-          </label>
-          <label class="fld">Начальная цена ($) *
-            <input id="newPrice" type="number" min="0.0001" step="any" value="1" required>
-          </label>
-          <label class="fld">Волатильность (%)
-            <input id="newVol" type="number" min="0.5" max="30" step="0.5" value="5">
-          </label>
-          <label class="fld">Тренд (%)
-            <input id="newDrift" type="number" min="-10" max="10" step="0.1" value="0">
-          </label>
-          <label class="fld">Max Supply
-            <input id="newSupply" type="number" min="1" step="1" value="1000000" title="Общий тираж — на биржу сразу попадёт лишь часть, остальное осядет в хранилище и выпускается позже">
-          </label>
-          <label class="fld">Иконка (URL)
-            <input id="newIcon" type="url" placeholder="https://.../icon.png" maxlength="500">
-          </label>
-        </div>
-        <button class="btn btn-secondary" type="submit" id="createCoinBtn">🚀 Создать монету</button>
-      </form>
-    </div>
-
-
-    <!-- КОТИРОВКИ -->
-    <div class="card section-gap">
-      <h2>📊 Котировки сейчас</h2>
-      <table>
-        <thead>
-          <tr><th>Монета</th><th>Цена</th><th>Изм.</th></tr>
-        </thead>
-        <tbody id="priceRows"></tbody>
-      </table>
-    </div>
-
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-name">Актив</th><th class="k-num">Цена</th><th class="k-num k-opt3">24 ч</th><th class="k-num k-opt2">Ликвидность</th><th class="k-num k-opt2">Волатильность</th><th class="k-num k-opt">Спред</th><th class="k-num k-opt">Тренд</th><th class="k-pre k-opt">В хранилище</th></tr></thead>
+      <tbody id="marketBody"></tbody>
+    </table>
   </section>
 
 
-  <!-- ═══════════════════ AMM (АЛЬТЕРНАТИВНЫЙ РЫНОК) ═══════════════════ -->
+  <!-- ═══════════════════ DEX ═══════════════════ -->
   <section class="admin-section" id="section-amm" hidden>
-
-    <!-- ВКЛ/ВЫКЛ -->
-    <div class="card">
-      <h2>💧 DEX — альтернативный рынок (AMM)</h2>
-      <div class="pause-bar">
-        <div class="pause-status" id="ammStatus">
-          <span class="pause-dot"></span>
-          <span id="ammStatusText">Включён</span>
-        </div>
-        <button class="btn btn-dan" id="ammDisableBtn">Отключить</button>
-        <button class="btn btn-secondary" id="ammEnableBtn" disabled>Включить</button>
-        <span class="lbl" style="margin:0">Отключение полностью блокирует AMM-эндпоинты и скрывает вкладку у игроков — уже внесённая ликвидность никуда не девается и станет доступна снова при включении.</span>
-      </div>
+    <div class="list-bar">
+      <span class="chip" id="ammStatus"></span>
+      <button class="btn btn-secondary btn-sm" type="button" id="ammToggle"></button>
+      <button class="btn btn-primary btn-sm" type="button" data-open="poolDialog">Создать пул</button>
     </div>
-
-    <!-- СОЗДАТЬ ПУЛ -->
-    <div class="card section-gap">
-      <h2>✨ Создать пул</h2>
-      <div class="lbl" style="margin-bottom:12px">Пул заводится пустым — стартовую цену задаст первый, кто внесёт ликвидность (и коин, и USC).</div>
-      <form id="ammCreatePoolForm" class="compact-form" style="max-width:320px">
-        <div class="fld">
-          <label class="lbl">Актив</label>
-          <select id="ammNewPoolTicker" required></select>
-        </div>
-        <button class="btn btn-secondary btn-sm" type="submit">Создать пул</button>
-        <div id="ammCreatePoolError" class="err-msg"></div>
-      </form>
-    </div>
-
-    <!-- ПУЛЫ -->
-    <div class="card section-gap">
-      <h2>💧 Пулы</h2>
-      <div style="overflow-x:auto">
-        <table>
-          <thead><tr>
-            <th>Актив</th><th>Резерв монеты</th><th>Резерв USC</th><th>Цена</th><th>LP-держателей</th><th></th>
-          </tr></thead>
-          <tbody id="ammPoolsBody"></tbody>
-        </table>
-      </div>
-    </div>
-
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-name">Пул</th><th class="k-num">Цена</th><th class="k-sum k-opt2">Запас монет</th><th class="k-sum k-opt3">Запас USC</th><th class="k-num k-opt">Вкладчиков</th><th class="k-num"></th></tr></thead>
+      <tbody id="ammPoolsBody"></tbody>
+    </table>
+    <p class="hint">Когда DEX выключен, игроки его не видят. Внесённые деньги остаются в пулах и снова доступны после включения.</p>
   </section>
 
 
-  <!-- ═══════════════════ КАРТА РЫНКА (TREEMAP) ═══════════════════ -->
+  <!-- ═══════════════════ КАРТА РЫНКА (treemap.js) ═══════════════════ -->
   <section class="admin-section" id="section-treemap" hidden>
-    <div class="card section-gap">
-      <h2>🗺️ Карта рынка</h2>
-      <div class="muted" style="font-size:12px;margin-bottom:12px">
-        Размер плитки — Market Cap актива, цвет — изменение цены за последний тик.
+    <div class="list-bar">
+      <div class="seg" id="mapTypes"></div>
+      <div class="seg" id="mapPeriod" style="margin:0 0 0 auto">
+        <button type="button" class="seg-btn" data-period="change1h">1 ч</button>
+        <button type="button" class="seg-btn on" data-period="change24h">24 ч</button>
       </div>
-      <div class="treemap-legend">
-        <span class="tm-lg-item"><span class="tm-lg-swatch" style="background:hsl(355 75% 42%)"></span> Падение</span>
-        <span class="tm-lg-item"><span class="tm-lg-swatch" style="background:hsl(220 10% 30%)"></span> Без данных</span>
-        <span class="tm-lg-item"><span class="tm-lg-swatch" style="background:hsl(145 75% 42%)"></span> Рост</span>
-      </div>
-      <div id="treemapContainer" class="treemap-container"></div>
+    </div>
+    <div id="treemapContainer" class="treemap-container market-map"></div>
+    <div class="map-foot">
+      <span class="hint">Чем больше плитка, тем выше капитализация. Нажмите на плитку, чтобы открыть настройки.</span>
+      <span class="map-scale"><b id="mapMin"></b><i></i><b id="mapMax"></b></span>
     </div>
   </section>
 
@@ -708,16 +399,16 @@
 
 
 <!-- ═══════════════════ ОКНА ═══════════════════ -->
-<!-- Игрок или бот: содержимое собирает renderPerson() -->
-<dialog id="personDialog" class="quick-buy wide-dialog" aria-labelledby="personName">
+<!-- Настройки любой записи: содержимое собирают ITEM_KINDS в admin.js -->
+<dialog id="itemDialog" class="quick-buy wide-dialog" aria-labelledby="itemName">
   <div class="qb-head">
-    <div class="coin-cell"><span class="coin-badge" id="personIcon"></span><div class="coin-text"><h2 id="personName"></h2><span class="coin-name" id="personNote"></span></div></div>
+    <div class="coin-cell"><span class="coin-badge" id="itemIcon"></span><div class="coin-text"><h2 id="itemName"></h2><span class="coin-name" id="itemNote"></span></div></div>
     <button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button>
   </div>
-  <dl class="person-facts" id="personFacts"></dl>
-  <div class="text-tabs" id="personTabs"></div>
-  <div id="personBody"></div>
-  <div class="person-msg"><div class="err-msg" id="personError" role="alert"></div><div class="trade-done" id="personDone" role="status"></div></div>
+  <dl class="item-facts" id="itemFacts"></dl>
+  <div class="text-tabs" id="itemTabs"></div>
+  <div id="itemBody"></div>
+  <div class="item-msg"><div class="err-msg" id="itemError" role="alert"></div><div class="trade-done" id="itemDone" role="status"></div></div>
 </dialog>
 
 <dialog id="bankDialog" class="quick-buy">
@@ -769,7 +460,125 @@
 </dialog>
 
 
+<dialog id="coinDialog" class="quick-buy wide-dialog">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Новая монета</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <p class="hint">Для базовой монеты (BTC, ETH, SOL, XRP, DOGE) достаточно ввести тикер: остальное подставится само.</p>
+    <div class="g2">
+      <label class="fld">Тикер<input name="ticker" type="text" maxlength="8" pattern="[A-Za-z0-9]+" title="Латинские буквы и цифры" placeholder="MEME" style="text-transform:uppercase" required></label>
+      <label class="fld">Название<input name="name" type="text" maxlength="32" placeholder="MemeToken"></label>
+      <label class="fld">Начальная цена ($)<input name="price" type="number" min="0.0001" step="any" value="1" required></label>
+      <label class="fld">Тираж<input name="supply" type="number" min="1" step="any" value="1000000" required></label>
+      <label class="fld">Волатильность (%)<input name="vol" type="number" min="0.5" max="30" step="any" value="5" required></label>
+      <label class="fld">Тренд (%)<input name="drift" type="number" min="-10" max="10" step="any" value="0" required></label>
+    </div>
+    <label class="fld">Иконка, ссылка (необязательно)<input name="icon" type="url" maxlength="500" placeholder="https://.../icon.png"></label>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Создать монету</button>
+  </form>
+</dialog>
+
+<dialog id="companyDialog" class="quick-buy wide-dialog">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Новая компания</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <div class="g2">
+      <label class="fld">Тикер<input name="ticker" type="text" maxlength="8" pattern="[A-Za-z0-9]+" title="Латинские буквы и цифры" placeholder="NZOIL" style="text-transform:uppercase" required></label>
+      <label class="fld">Название<input name="name" type="text" maxlength="40" placeholder="Новозарийская нефть" required></label>
+      <label class="fld">Владелец<select name="ownerNation" required></select></label>
+      <label class="fld">Кто может покупать акции<select name="visibility"><option value="private">Закрытая: владелец и союзы</option><option value="public">Открытая: все игроки и боты</option></select></label>
+      <label class="fld">Всего акций<input name="totalShares" type="number" min="1" step="1" value="1000" required></label>
+      <label class="fld">Стартовая цена ($)<input name="startPrice" type="number" min="0.0001" step="any" value="10" required></label>
+      <label class="fld">Доля владельца (%)<input name="statePct" type="number" min="0" max="100" step="1" value="50" required></label>
+      <label class="fld">Капитал сверх платы за долю ($)<input name="startCapital" type="number" min="0" step="any" value="0" required></label>
+      <label class="fld">Оплата от биржи за тик ($)<input name="revenuePerTick" type="number" min="0" step="any" value="0" required></label>
+      <label class="fld">Волатильность (%)<input name="vol" type="number" min="0.5" max="30" step="any" value="3" required></label>
+    </div>
+    <label class="fld">Иконка, ссылка (необязательно)<input name="icon" type="url" maxlength="500" placeholder="https://.../logo.png"></label>
+    <p class="hint live-hint"></p>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Основать компанию</button>
+  </form>
+</dialog>
+
+<dialog id="foundingDialog" class="quick-buy">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Условия заявок</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <p class="hint">Игрок просит создать компанию, вы одобряете или отклоняете. У игрока может быть только одна компания.</p>
+    <label class="fld">Принимать заявки<select name="enabled"><option value="1">Да</option><option value="">Нет</option></select></label>
+    <label class="fld">Сбор ($)<input name="fee" type="number" min="0" step="any" required></label>
+    <label class="fld">Вложить не меньше ($)<input name="min" type="number" min="100" step="any" required></label>
+    <label class="fld">Вложить не больше ($)<input name="max" type="number" min="100" step="any" required></label>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Сохранить</button>
+  </form>
+</dialog>
+
+<dialog id="resourceDialog" class="quick-buy wide-dialog">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Новый ресурс</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <div class="g2">
+      <label class="fld">Тикер<input name="ticker" type="text" maxlength="8" pattern="[A-Za-z0-9]+" title="Латинские буквы и цифры" placeholder="OIL" style="text-transform:uppercase" required></label>
+      <label class="fld" data-new>Начальная цена ($)<input name="price" type="number" min="0.0001" step="any"></label>
+      <label class="fld" data-new>Тираж<input name="supply" type="number" min="1" step="any" value="50000"></label>
+      <label class="fld" data-new>Ликвидность<input name="liquidity" type="number" min="0.05" max="20" step="any" value="0.25"></label>
+      <label class="fld" data-new>Волатильность (%)<input name="vol" type="number" min="0.5" max="30" step="any" value="2"></label>
+    </div>
+    <div class="trade-form" id="newProduction"></div>
+    <p class="hint live-hint"></p>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Создать ресурс</button>
+  </form>
+</dialog>
+
+<dialog id="contractDialog" class="quick-buy wide-dialog">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Новый контракт от биржи</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <div class="g2">
+      <label class="fld">Вид<select name="type"><option value="supply">Поставка монет</option><option value="story">Сюжетное задание</option></select></label>
+      <label class="fld">Срок после взятия (часов)<input name="hours" type="number" min="0.1" max="720" step="any" value="24" required></label>
+      <label class="fld" data-for="supply">Монета<select name="coin"></select></label>
+      <label class="fld" data-for="supply">Количество<input name="amount" type="number" min="0.0001" step="any" placeholder="1000"></label>
+      <label class="fld" data-for="story" hidden>Название<input name="title" type="text" maxlength="80" placeholder="Охранять караван"></label>
+    </div>
+    <label class="fld">Описание<input name="description" type="text" maxlength="500"></label>
+    <div class="g2">
+      <label class="fld">Награда ($)<input name="reward" type="number" min="1" step="any" required></label>
+      <label class="fld">Залог ($)<input name="deposit" type="number" min="0" step="any" value="0" required></label>
+    </div>
+    <p class="hint">Награда сразу списывается с биржи, залог — с кассы исполнителя. Не успел в срок — обе суммы достаются заказчику.</p>
+    <p class="hint live-hint"></p>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Создать контракт</button>
+  </form>
+</dialog>
+
+<dialog id="unionDialog" class="quick-buy">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Новый союз</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <label class="fld">Код<input name="code" type="text" maxlength="12" pattern="[A-Za-z0-9]+" title="Латинские буквы и цифры" placeholder="NORTHPACT" style="text-transform:uppercase" required></label>
+    <label class="fld">Название<input name="name" type="text" maxlength="40" placeholder="Северный пакт" required></label>
+    <label class="fld">Первый участник<select name="member" required></select></label>
+    <p class="hint">Остальных игроков и ботов добавите в окне союза, оно откроется сразу после создания.</p>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Создать союз</button>
+  </form>
+</dialog>
+
+<dialog id="poolDialog" class="quick-buy">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2>Новый пул</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <p class="hint">Пул создаётся пустым. Стартовую цену задаст первый, кто внесёт в него монеты и USC.</p>
+    <label class="fld">Актив<select name="ticker" required></select></label>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Создать пул</button>
+  </form>
+</dialog>
+
+<datalist id="unitOptions"><option value="барр."><option value="т"><option value="кг"><option value="г"><option value="унц."><option value="л"><option value="м³"><option value="шт."></datalist>
+
+
 <script src="/socket.io/socket.io.js"></script>
+<script src="/js/treemap.js"></script>
 <script src="/js/admin.js"></script>
 </body>
 </html>

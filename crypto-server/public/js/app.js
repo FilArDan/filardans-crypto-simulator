@@ -976,66 +976,10 @@ document.getElementById('quickBuyForm').addEventListener('submit', async e => {
   }
 });
 
-// ── КАРТА РЫНКА (squarified treemap) ────────────────────────────────────────
-// Тот же алгоритм и та же раскладка, что и в админке (public/js/admin.js) —
-// игроку показываем публичную сводку по всем видимым ему активам (marketStats
-// уже отфильтрован сервером по доступу конкретного игрока — компании и
-// союзные токены, к которым он не допущен, сюда просто не попадут).
-function worstAspectRatioPlayer(rowAreas, shortSide) {
-  const sum = rowAreas.reduce((a, b) => a + b, 0);
-  if (sum <= 0) return Infinity;
-  const rMax = Math.max(...rowAreas);
-  const rMin = Math.min(...rowAreas);
-  const s2 = shortSide * shortSide;
-  return Math.max((s2 * rMax) / (sum * sum), (sum * sum) / (s2 * rMin));
-}
-
-function squarifyPlayer(items, x, y, w, h) {
-  const out = [];
-  let remaining = items.slice();
-  let rx = x, ry = y, rw = w, rh = h;
-  while (remaining.length) {
-    const shortSide = Math.min(rw, rh);
-    let row = [remaining[0]];
-    for (let i = 1; i < remaining.length; i++) {
-      const candidate = row.concat(remaining[i]);
-      if (worstAspectRatioPlayer(candidate.map(d => d.area), shortSide) <= worstAspectRatioPlayer(row.map(d => d.area), shortSide)) {
-        row = candidate;
-      } else break;
-    }
-    const rowSum = row.reduce((s, d) => s + d.area, 0);
-    if (rw >= rh) {
-      const rowWidth = rh > 0 ? rowSum / rh : 0;
-      let cy = ry;
-      row.forEach(item => {
-        const itemH = rowWidth > 0 ? item.area / rowWidth : 0;
-        out.push({ ...item, x: rx, y: cy, w: rowWidth, h: itemH });
-        cy += itemH;
-      });
-      rx += rowWidth; rw -= rowWidth;
-    } else {
-      const rowHeight = rw > 0 ? rowSum / rw : 0;
-      let cx = rx;
-      row.forEach(item => {
-        const itemW = rowHeight > 0 ? item.area / rowHeight : 0;
-        out.push({ ...item, x: cx, y: ry, w: itemW, h: rowHeight });
-        cx += itemW;
-      });
-      ry += rowHeight; rh -= rowHeight;
-    }
-    remaining = remaining.slice(row.length);
-  }
-  return out;
-}
-
-// Цвет плитки: сильнее изменение — ярче; за час край шкалы ближе, чем за сутки
+// ── КАРТА РЫНКА (раскладка плиток — в treemap.js) ────────────────────────────
+// Показываем публичную сводку по видимым игроку активам: marketStats уже
+// отфильтрован сервером, компании без доступа сюда не попадут.
 const map = { market: 'TOKENS', period: 'change24h' };
-const MAP_LIMIT = { change1h: 3, change24h: 10 };
-function treemapColorPlayer(change) {
-  if (change == null || !isFinite(change)) return 'hsl(220 10% 30%)';
-  const t = Math.min(1, Math.abs(change) / MAP_LIMIT[map.period]);
-  return `hsl(${change >= 0 ? 145 : 355} ${50 + t * 30}% ${26 + t * 16}%)`;
-}
 
 function renderPlayerTreemap() {
   if (!isShown('treemapView')) return;
@@ -1047,25 +991,11 @@ function renderPlayerTreemap() {
   document.getElementById('mapMax').textContent = `+${MAP_LIMIT[map.period]}%`;
 
   const box = document.getElementById('playerTreemapContainer');
-  const w = box.clientWidth, h = box.clientHeight;
-  const items = markets.find(m => m.id === map.market).assets
-    .map(({ ticker }) => ({ ticker, value: marketStats[ticker]?.marketCap || 0, change: marketStats[ticker]?.[map.period] }))
-    .filter(i => i.value > 0)
-    .sort((a, b) => b.value - a.value);
-  if (!items.length) { setHtml('playerTreemapContainer', '<div class="empty-note">На этом рынке пока нет активов</div>'); return; }
-
-  // Корень, а не сама капитализация: иначе рядом с BTC мелкие активы не видны
-  items.forEach(i => { i.area = Math.sqrt(i.value); });
-  const scale = (w * h) / items.reduce((sum, i) => sum + i.area, 0);
-  setHtml('playerTreemapContainer', squarifyPlayer(items.map(i => ({ ...i, area: i.area * scale })), 0, 0, w, h).map(t => {
-    const pct  = t.change == null ? '' : `${t.change > 0 ? '+' : ''}${fmt(t.change, 2)}%`;
-    const size = Math.max(11, Math.min(34, Math.sqrt(t.w * t.h) / 7));
-    const line = t.h > size * 2.4 && t.w > size * 2.6;
-    return `<a class="treemap-tile" href="${escapeAttr(assetRoute(t.ticker))}" style="left:${t.x.toFixed(1)}px;top:${t.y.toFixed(1)}px;width:${t.w.toFixed(1)}px;height:${t.h.toFixed(1)}px;font-size:${size.toFixed(0)}px;background:${treemapColorPlayer(t.change)}" title="${t.ticker}: ${fmtRef(t.value, 0)}${pct && `, ${pct}`}">${
-      t.w > size * 2.2 && t.h > size * 1.2 ? `<span class="tt-ticker">${t.ticker}</span>` : ''}${
-      line ? `<span class="tt-change">${pct}</span>` : ''}${
-      line && t.h > size * 5 && t.w > size * 5 ? `<span class="tt-change">${fmtRef(prices[t.ticker] || 0, priceDecimals(prices[t.ticker] || 0))}</span>` : ''}</a>`;
-  }).join(''));
+  setHtml('playerTreemapContainer', treemapHtml(box, markets.find(m => m.id === map.market).assets.map(a => a.ticker), marketStats, map.period, {
+    attrs: t => `href="${escapeAttr(assetRoute(t))}"`,
+    money: v => fmtRef(v, 0),
+    price: t => fmtRef(prices[t] || 0, priceDecimals(prices[t] || 0)),
+  }) || '<div class="empty-note">На этом рынке пока нет активов</div>');
 }
 document.getElementById('mapMarkets').addEventListener('click', e => {
   const id = e.target.closest('[data-market]')?.dataset.market;

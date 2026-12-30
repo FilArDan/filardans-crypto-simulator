@@ -575,20 +575,8 @@ router.post('/admin/currency/params', auth, adminOnly, async (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
-router.post('/admin/set-cash', auth, adminOnly, async (req, res) => {
-  try {
-    const { username, usd } = req.body;
-    if (username === EXCHANGE_USERNAME) return res.status(403).json({ error: 'Нельзя менять баланс EXCHANGE вручную' });
-    await db.wallets.update({ username }, { $set: { usd: parseFloat(usd) } });
-    const ev = { ts: Date.now(), text: `Админ установил баланс ${username}: $${usd}` };
-    await db.events.insert(ev);
-    req.app.get('io').emit('newEvent', ev);
-    res.json({ ok: true });
-  } catch(e) { res.status(500).json({ error: e.message }); }
-});
-
 // Единственное разрешённое место для ручной правки казны биржи (EXCHANGE) —
-// обычный редактор кошелька игрока (/admin/set-cash, /admin/player/wallet)
+// обычный редактор кошелька игрока (/admin/player/wallet)
 // намеренно блокирует EXCHANGE, чтобы её не задели случайно вместе с игроком.
 router.post('/admin/bank/balance', auth, adminOnly, async (req, res) => {
   try {
@@ -829,14 +817,6 @@ router.post('/admin/resume', auth, adminOnly, async (req, res) => {
 });
 
 // ── АДМИН: боты ────────────────────────────────────────────────────────────────
-router.get('/admin/bots', auth, adminOnly, async (req, res) => {
-  try {
-    const prices = await getAllPrices();
-    const stats  = await getBotStats(prices);
-    res.json(stats);
-  } catch(e) { res.status(500).json({ error: e.message }); }
-});
-
 router.post('/admin/bot/preset', auth, adminOnly, async (req, res) => {
   try {
     const { name, type } = req.body;
@@ -974,7 +954,8 @@ router.post('/admin/coin/params', auth, adminOnly, async (req, res) => {
     if (patch.supply    != null) parts.push(`supply=${patch.supply.toLocaleString('ru')}`);
     if (patch.spread    != null) parts.push(`спред=±${(patch.spread*100).toFixed(2)}%`);
     if (patch.liquidity != null) parts.push(`ликвидность=×${patch.liquidity}`);
-    const ev = { ts: Date.now(), text: `Админ изменил параметры ${coin}: ${parts.join(', ')}` };
+    if (patch.basePrice != null) parts.push(`базовая цена=$${patch.basePrice}`);
+    const ev = { ts: Date.now(), text: `Админ изменил параметры ${coin}${parts.length ? `: ${parts.join(', ')}` : ''}` };
     await db.events.insert(ev);
     const io = req.app.get('io');
     io.emit('newEvent', ev);
@@ -1529,32 +1510,6 @@ router.get('/admin/exchange', auth, adminOnly, async (req, res) => {
   try {
     const wallet = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
     res.json({ usd: wallet ? wallet.usd : 0 });
-  } catch(e) { res.status(500).json({ error: e.message }); }
-});
-
-// ── АДМИН: все активы биржи (USD + монеты) ─────────────────────────────────────
-router.get('/admin/exchange-assets', auth, adminOnly, async (req, res) => {
-  try {
-    const wallet   = await db.wallets.findOne({ username: EXCHANGE_USERNAME });
-    const prices   = await getAllPrices();
-    const allCoins = await getAllCoins();
-    const custom   = await db.customCoins.find({});
-    const customMap = {};
-    custom.forEach(c => { customMap[c.ticker] = { name: c.name }; });
-
-    const coinAssets = allCoins.map(coin => {
-      const qty      = wallet ? (wallet[coin] || 0) : 0;
-      const price    = prices[coin] || 0;
-      const usdValue = qty * price;
-      const isBase   = COINS.includes(coin);
-      const name     = isBase ? (COIN_META[coin]?.name || coin) : (customMap[coin]?.name || coin);
-      return { coin, name, qty, price, usdValue };
-    });
-
-    const totalCoinValue = coinAssets.reduce((s, a) => s + a.usdValue, 0);
-    const usd = wallet ? (wallet.usd || 0) : 0;
-
-    res.json({ usd, coinAssets, totalCoinValue, totalAssets: usd + totalCoinValue });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 

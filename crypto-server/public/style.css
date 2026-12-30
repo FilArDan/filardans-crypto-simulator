@@ -39,8 +39,6 @@ img{display:block;max-width:100%;}
 .dn{color:var(--dan);font-weight:700;}
 .muted{color:var(--mu);}
 .badge{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;letter-spacing:.04em;}
-.badge-ok{background:var(--ok);color:var(--on-ok);}
-.badge-warn{background:var(--warn);color:#fff;}
 .err-msg{color:var(--dan);font-size:13px;min-height:18px;margin-top:4px;}
 
 /* ===== LOGIN ===== */
@@ -198,7 +196,6 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 .profile-avatar-row{display:flex;align-items:center;gap:16px;margin:16px 0 12px;}
 
 /* ===== ИКОНКИ АКТИВОВ (монеты/компании) ===== */
-.asset-icon{width:22px;height:22px;border-radius:50%;object-fit:cover;flex-shrink:0;background:var(--sf2);}
 
 /* Настройка: подпись слева, переключатель справа */
 .set-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:14px 0;border-bottom:1px solid var(--bd);font-size:14px;}
@@ -225,8 +222,6 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 #statsHome #stats .stat-total .val{font-size:26px;letter-spacing:-.5px;line-height:1.25;}
 
 /* ===== TICKER ===== */
-.ticker-wrap{background:var(--sf);border:1px solid var(--bd);border-radius:var(--r);box-shadow:var(--sh);padding:12px 16px;}
-.ticker-wrap h2{font-size:14px;font-weight:700;margin-bottom:10px;}
 .ticker{display:flex;flex-wrap:wrap;gap:8px;}
 .tick{background:var(--sf2);border:1px solid var(--bd);border-radius:10px;padding:8px 14px;min-width:100px;}
 .tick .coin{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);}
@@ -465,16 +460,13 @@ col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spar
 /* ===== LAYOUT ===== */
 .section-gap{margin-top:14px;}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start;}
-.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;align-items:start;}
 .col-stack{display:flex;flex-direction:column;gap:14px;}
 .card{background:var(--sf);border:1px solid var(--bd);border-radius:var(--r);box-shadow:var(--sh);padding:16px;}
 .card h2{font-size:14px;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 
 /* ===== TRADE FORM ===== */
 .fld{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;}
-.compact-form{display:flex;flex-direction:column;gap:8px;}
 .trade-form{display:flex;flex-direction:column;gap:8px;}
-.trade-hint{font-size:12px;color:var(--mu);min-height:16px;}
 /* Большая кнопка подтверждения */
 .trade-btn-main{padding:11px 16px;font-size:14px;font-weight:800;border-radius:10px;width:100%;}
 /* Пресеты суммы ($100/$1000/$10000/Max) */
@@ -540,8 +532,6 @@ tr:last-child td{border-bottom:none;}
 .rank{font-size:15px;}
 .inv-name{font-weight:600;}
 .inv-name.me{color:var(--pri);}
-.bar-wrap{display:inline-block;width:60px;height:7px;background:var(--sf2);border-radius:999px;overflow:hidden;vertical-align:middle;}
-.bar-fill{display:block;height:100%;background:var(--pri);border-radius:999px;transition:width .4s;}
 
 /* ===== FEED ===== */
 .feed{display:flex;flex-direction:column;gap:5px;max-height:200px;overflow-y:auto;}
@@ -549,8 +539,8 @@ tr:last-child td{border-bottom:none;}
 .feed-time{color:var(--mu);font-size:11px;white-space:nowrap;margin-top:1px;}
 
 /* ===== RESPONSIVE ===== */
-@media(max-width:960px){.g3{grid-template-columns:1fr 1fr;}.stats{grid-template-columns:repeat(2,1fr);}}
-@media(max-width:600px){.g3{grid-template-columns:1fr;}.g2{grid-template-columns:1fr;}.stats{grid-template-columns:repeat(2,1fr);}}
+@media(max-width:960px){.stats{grid-template-columns:repeat(2,1fr);}}
+@media(max-width:600px){.g2{grid-template-columns:1fr;}.stats{grid-template-columns:repeat(2,1fr);}}
 @media(max-width:400px){.stats{grid-template-columns:1fr;}}
 
 /* Таблицы с большим числом колонок (список активов/портфель/ордера) на узком
@@ -640,9 +630,6 @@ tr:last-child td{border-bottom:none;}
 }
 
 /* ===== КАРТА РЫНКА (treemap) — общая для админки и игрового интерфейса ===== */
-.treemap-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; font-size: 12px; color: var(--mu); }
-.tm-lg-item { display: flex; align-items: center; gap: 6px; }
-.tm-lg-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 .treemap-container { position: relative; width: 100%; height: 560px; }
 .treemap-tile {
   position: absolute; box-sizing: border-box; border: 2px solid var(--bg);

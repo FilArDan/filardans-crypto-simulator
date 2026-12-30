@@ -331,7 +331,7 @@
       <table class="asset-list-table company-table">
         <thead><tr>
           <th class="k-name">Компания</th><th class="k-price">Цена акции</th><th class="k-h24">24 ч</th><th class="k-cap">Капитализация</th>
-          <th class="k-cash">Касса</th><th class="k-plant">Производство</th><th class="k-mine">Ваша доля</th>
+          <th class="k-cash">Касса</th><th class="k-plant">Чем занята</th><th class="k-mine">Ваша доля</th>
         </tr></thead>
         <tbody id="companiesBody"></tbody>
       </table>
@@ -394,6 +394,11 @@
           <button type="button" class="btn btn-primary btn-sm" id="plantBuild"></button>
           <button type="button" class="btn btn-secondary btn-sm" id="plantToggle"></button>
         </div>
+        <form id="priceForm" class="trade-form price-form hidden" novalidate>
+          <label class="input-box"><span>Своя цена</span><input id="servicePrice" type="number" step="any" min="0"><span class="input-unit">USC</span></label>
+          <button type="submit" class="btn btn-secondary btn-sm">Сменить цену</button>
+          <p id="priceHint" class="muted"></p>
+        </form>
         <div class="err-msg" id="plantError" role="alert"></div>
       </section>
       <section class="card">
@@ -445,7 +450,7 @@
       <div class="g2">
         <label class="fld">Название<input name="name" type="text" minlength="3" maxlength="40" required></label>
         <label class="fld">Тикер<input name="ticker" type="text" minlength="2" maxlength="8" required style="text-transform:uppercase"></label>
-        <label class="fld">Что производить<select name="resource" required></select></label>
+        <label class="fld">Чем займётся<select name="resource" required></select></label>
         <label class="fld">Кто может покупать акции<select name="visibility"><option value="public">Все игроки и боты</option><option value="private">Только я и мои союзы</option></select></label>
         <label class="fld">Вложить в кассу (USC)<input name="amount" type="number" step="any" required></label>
         <label class="fld">Иконка, ссылка (необязательно)<input name="icon" type="url" maxlength="500" placeholder="https://.../logo.png"></label>

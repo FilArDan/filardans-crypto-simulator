@@ -15,6 +15,7 @@ const {
 } = require('../game/companies');
 const contracts = require('../game/contracts');
 const production = require('../game/production');
+const services = require('../game/services');
 const {
   createUnion, addMember, removeMember, addBotMember, removeBotMember, deleteUnion,
   addCompanyUnionListing, removeCompanyUnionListing,
@@ -1292,18 +1293,36 @@ router.post('/admin/resource/expand', auth, adminOnly, contractRoute(async (req,
 }, '🏭', postAdminEvent));
 
 router.post('/admin/company/resource', auth, adminOnly, contractRoute(async req => {
-  const c = await production.assignResource(req.body.ticker, req.body.resource);
-  return c.resource ? `${c.name} (${c.ticker}) теперь может производить ${c.resource}` : `${c.name} (${c.ticker}) больше ничего не производит`;
+  const { company: c, name } = await production.assignActivity(req.body.ticker, req.body.resource);
+  return name ? `Админ назначил дело компании ${c.name} (${c.ticker}): ${name}` : `${c.name} (${c.ticker}) больше ничего не производит`;
 }, '🏭', postAdminEvent));
 
+router.get('/admin/services', auth, adminOnly, async (req, res) => {
+  try {
+    res.json(await services.listServices());
+  } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post('/admin/service/save', auth, adminOnly, contractRoute(async req => {
+  const { name, created } = await services.saveService(req.body);
+  return `Админ ${created ? 'создал' : 'изменил'} услугу «${name}»`;
+}, '🏭', postAdminEvent));
+
+router.post('/admin/service/delete', auth, adminOnly, contractRoute(async req =>
+  `Админ удалил услугу «${(await services.deleteService(req.body.id)).name}»`, '🏭', postAdminEvent));
+
 router.post('/company/build', auth, contractRoute(async req => {
-  const { company, level } = await production.buildLevel(req.session.username, req.body.ticker);
-  return `${company.name} (${company.ticker}) построила уровень ${level}: ${company.resource}`;
+  const { company, level, what } = await production.buildLevel(req.session.username, req.body.ticker);
+  return `${company.name} (${company.ticker}) построила уровень ${level}: ${what}`;
 }, '🏭'));
 
 router.post('/company/producing', auth, contractRoute(async req => {
   await production.setProducing(req.session.username, req.body.ticker, req.body.on === true);
 }, '🏭'));
+
+router.post('/company/price', auth, contractRoute(async req => {
+  await production.setServicePrice(req.session.username, req.body.ticker, req.body.price);
+}));
 
 router.post('/company/buy', auth, contractRoute(async (req, io) => {
   const { company, coin, amount, cost } = await production.buyInput(req.session.username, req.body.ticker, req.body.coin, req.body.amount);

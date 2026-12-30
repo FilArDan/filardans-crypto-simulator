@@ -407,6 +407,8 @@ col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spar
 .level-bar{display:flex;gap:3px;flex:1;max-width:320px;}
 .level-bar i{flex:1;height:6px;border-radius:3px;background:var(--sf3);}
 .level-bar i.on{background:var(--pri);}
+.trade-form.price-form{display:grid;grid-template-columns:minmax(0,260px) auto;justify-content:start;align-items:center;margin-top:12px;}
+.price-form p{grid-column:1/-1;font-size:12px;}
 .plain-facts-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));column-gap:32px;}
 .stock-table td:not(:first-child),.stock-table th:not(:first-child){text-align:right;}
 .stock-table .coin-badge{width:24px;height:24px;font-size:11px;}

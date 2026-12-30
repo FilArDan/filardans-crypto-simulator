@@ -134,6 +134,8 @@ async function listCompanies(prices, username) {
 
   const priceDocs = await db.prices.find({});
   const docByTicker = Object.fromEntries(priceDocs.map(d => [d.coin, d]));
+  const services = Object.fromEntries((await db.services.find({})).map(s => [s._id, s]));
+  const { describePlant } = require('./production');
 
   return visible.map(c => {
     const price = (prices && prices[c.ticker]) || 0;
@@ -148,7 +150,7 @@ async function listCompanies(prices, username) {
       supply:         docByTicker[c.ticker]?.supply || 0,
       cash:           c.cash || 0,
       held:           Object.fromEntries(Object.entries(c.held || {}).filter(([, amount]) => amount > 0)),
-      plant:          c.resource ? require('./production').describePlant(c, docByTicker[c.resource]) : null,
+      plant:          describePlant(c, { doc: docByTicker[c.resource], service: services[c.service], companies }),
       dividendRate:   DIVIDEND_RATE,
       nextDividendAt: (c.lastDividendAt || c.createdAt || 0) + DIVIDEND_PERIOD_MS,
       lock:           c.founder && c.founder.username === username ? founderLock(c) : null,

@@ -109,7 +109,7 @@ const COLLECTION_NAMES = [
   'users', 'wallets', 'loans', 'events', 'prices', 'customCoins', 'bots',
   'priceHistory', 'orders', 'companies', 'currencies', 'unions', 'tradeRestrictions',
   'settings', 'ammPools', 'ammPriceHistory', 'invites', 'contracts', 'companyApplications', 'volumeHistory',
-  'notifications', 'priceAlerts',
+  'notifications', 'priceAlerts', 'services',
 ];
 
 const DEFAULT_BOTS = [

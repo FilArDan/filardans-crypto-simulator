@@ -166,6 +166,7 @@
     <a class="market-tab" href="#/companies">Компании <span class="nav-badge" id="foundingBadge" hidden></span></a>
     <a class="market-tab" href="#/contracts">Контракты <span class="nav-badge" id="reviewBadge" hidden></span></a>
     <a class="market-tab" href="#/resources">Ресурсы</a>
+    <a class="market-tab" href="#/services">Услуги</a>
   </nav>
   <nav class="market-nav" data-group="market" hidden>
     <a class="market-tab" href="#/market">Монеты</a>
@@ -288,7 +289,7 @@
     <section class="card" id="applicationsCard" hidden>
       <h2>Заявки игроков</h2>
       <table class="asset-list-table admin-table">
-        <thead><tr><th class="k-name">Компания</th><th class="k-num k-text k-opt2">Производит</th><th class="k-num k-text k-opt">Доступ</th><th class="k-sum">Вложит</th><th class="k-num k-opt3">Сбор</th><th class="k-act"></th></tr></thead>
+        <thead><tr><th class="k-name">Компания</th><th class="k-num k-text k-opt2">Чем занята</th><th class="k-num k-text k-opt">Доступ</th><th class="k-sum">Вложит</th><th class="k-num k-opt3">Сбор</th><th class="k-act"></th></tr></thead>
         <tbody id="applicationsBody"></tbody>
       </table>
       <p class="hint">После одобрения вложенное уйдёт в кассу компании, сбор — бирже. Игрок получит половину акций, первые 7 дней их нельзя продать.</p>
@@ -299,7 +300,7 @@
       <button class="btn btn-primary btn-sm" type="button" data-open="companyDialog">Основать компанию</button>
     </div>
     <table class="asset-list-table admin-table">
-      <thead><tr><th class="k-name">Компания</th><th class="k-num">Цена</th><th class="k-sum k-opt3">Касса</th><th class="k-sum k-opt2">Капитализация</th><th class="k-pre k-text k-opt">Производит</th><th class="k-num k-text k-opt">Доступ</th></tr></thead>
+      <thead><tr><th class="k-name">Компания</th><th class="k-num">Цена</th><th class="k-sum k-opt3">Касса</th><th class="k-sum k-opt2">Капитализация</th><th class="k-pre k-text k-opt">Чем занята</th><th class="k-num k-text k-opt">Доступ</th></tr></thead>
       <tbody id="companiesBody"></tbody>
     </table>
     <p class="hint">Раз в час 1% кассы уходит держателям акций. Касса пополняется покупкой доли, взносами, половиной комиссии за торговлю акциями и оплатой от биржи.</p>
@@ -314,6 +315,17 @@
       <tbody id="resourcesBody"></tbody>
     </table>
     <p class="hint">Прибыль посчитана для завода первого уровня по нынешним ценам. Уровень 1 стоит одну цену постройки, каждый следующий в 1,5 раза дороже, всего их 10. Кто что производит, выбирается в окне компании.</p>
+  </section>
+
+
+  <!-- ═══════════════════ УСЛУГИ ═══════════════════ -->
+  <section class="admin-section" id="section-services" hidden>
+    <div class="list-bar"><button class="btn btn-primary btn-sm" type="button" data-open="serviceDialog">Создать услугу</button></div>
+    <table class="asset-list-table admin-table">
+      <thead><tr><th class="k-name">Услуга</th><th class="k-num">Обычная цена</th><th class="k-num k-opt3">Прибыль в час</th><th class="k-num k-opt2">Спрос в час</th><th class="k-pre k-opt">Постройка</th><th class="k-num k-text k-opt">Кто оказывает</th></tr></thead>
+      <tbody id="servicesBody"></tbody>
+    </table>
+    <p class="hint">За клиентов платит биржа, но не больше, чем спрос, умноженный на обычную цену: новые компании делят те же деньги. Прибыль посчитана для первого уровня по нынешним ценам. Уровни дорожают так же, как у заводов. Кто что оказывает, выбирается в окне компании.</p>
   </section>
 
 
@@ -516,6 +528,18 @@
     <p class="hint live-hint"></p>
     <div class="err-msg" role="alert"></div>
     <button type="submit" class="btn btn-primary trade-btn-main">Создать ресурс</button>
+  </form>
+</dialog>
+
+<dialog id="serviceDialog" class="quick-buy wide-dialog">
+  <form class="trade-form" autocomplete="off">
+    <div class="qb-head"><h2 id="serviceTitle"></h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+    <label class="fld" id="serviceTemplateRow">Заготовка<select id="serviceTemplate"></select></label>
+    <div class="trade-form" id="serviceFields"></div>
+    <p class="hint live-hint"></p>
+    <div class="err-msg" role="alert"></div>
+    <button type="submit" class="btn btn-primary trade-btn-main">Сохранить</button>
+    <button type="button" class="btn btn-dan" id="serviceDelete">Удалить услугу</button>
   </form>
 </dialog>
 

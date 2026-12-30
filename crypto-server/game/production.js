@@ -9,25 +9,21 @@
  * Общий выпуск ресурса при этом не растёт: товар берётся из хранилища монеты
  * (vaultRemaining, «недра»), а потраченное сырьё возвращается в своё хранилище.
  * Плата за стройку и расходы уходят бирже, она же потом покупает товар.
+ *
+ * Вместо ресурса у компании может быть услуга (services.js): уровни, запуск,
+ * закупка сырья и часовой отсчёт у них общие.
  */
 const { db, clearHoldings, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
 const { postEvent, notify } = require('./events');
+const { cleanTicker, numberFrom, readInputs } = require('./recipes');
+const services = require('./services');
 
 const HOUR_MS        = 3_600_000;
 const MAX_LEVEL      = 10;
 const LEVEL_GROWTH   = 1.5;   // во столько раз каждый уровень дороже предыдущего
 const STOCK_HOURS    = 24;    // склад вмещает столько часов выпуска
 const EXCHANGE_SHARE = 0.1;   // доля нового ресурса, которая сразу поступает на биржу
-const MAX_INPUTS     = 10;    // видов сырья в одном рецепте
 const EPS            = 1e-9;
-
-function cleanTicker(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); }
-
-function numberFrom(value, min, max, label) {
-  const n = Number(value);
-  if (value === '' || value == null || !(n >= min && n <= max)) throw new Error(`Неверное значение: ${label}`);
-  return n;
-}
 
 // ── ГМ: ресурс ───────────────────────────────────────────────────────────────
 // Новый тикер — монета создаётся, существующая монета получает рецепт
@@ -40,22 +36,9 @@ async function saveResource(body) {
     buildCost: numberFrom(body.buildCost, 0, 1e12, 'стоимость постройки'),
     perHour:   numberFrom(body.perHour, 0.0001, 1e9, 'выпуск в час'),
     unitCost:  numberFrom(body.unitCost, 0, 1e9, 'расходы на единицу'),
-    inputs:    {},
+    inputs:    await readInputs(body.inputs, ticker),
     unit:      String(body.unit || '').trim().slice(0, 12),
   };
-  // inputs: [{ coin: 'IRON', amount: 1.5 }, …]
-  const inputs = Array.isArray(body.inputs) ? body.inputs : [];
-  if (inputs.length > MAX_INPUTS) throw new Error(`Видов сырья может быть не больше ${MAX_INPUTS}`);
-  for (const { coin, amount } of inputs) {
-    const input = cleanTicker(coin);
-    if (!input) throw new Error('Выбери сырьё в каждой строке');
-    if (production.inputs[input]) throw new Error(`Сырьё ${input} указано дважды`);
-    if (input === ticker) throw new Error('Ресурс не может быть сырьём для самого себя');
-    if (!(await db.prices.findOne({ coin: input })) || await db.companies.findOne({ ticker: input }))
-      throw new Error(`Сырья ${input} нет на рынке`);
-    production.inputs[input] = numberFrom(amount, 0.0001, 1e6, 'сырьё на единицу');
-  }
-
   // Одинаковые названия в списках не различить
   const name = String(body.name || '').trim().slice(0, 40);
   const twin = name && (await listResources()).find(r => r.ticker !== ticker && r.name.toLowerCase() === name.toLowerCase());
@@ -105,16 +88,35 @@ async function listResources() {
 }
 
 // ── ГМ: чем занимается компания ──────────────────────────────────────────────
-async function assignResource(ticker, rawResource) {
+// Дело компании: тикер ресурса, «@код» услуги или пусто
+async function findActivity(raw) {
+  const value = String(raw || '');
+  if (!value) return null;
+  if (value.startsWith('@')) {
+    const service = await db.services.findOne({ _id: value.slice(1) });
+    if (!service) throw new Error('Такой услуги нет');
+    return { service: service._id, name: service.name };
+  }
+  const resource = cleanTicker(value);
+  const doc = await db.prices.findOne({ coin: resource });
+  if (!doc?.production) throw new Error('Такого ресурса нет');
+  return { resource, name: resource };
+}
+
+async function assignActivity(ticker, raw) {
   const company = await db.companies.findOne({ ticker: cleanTicker(ticker) });
   if (!company) throw new Error('Компания не найдена');
-  const resource = cleanTicker(rawResource);
-  if (resource === (company.resource || '')) return company;
-  if (resource && !(await db.prices.findOne({ coin: resource }))?.production) throw new Error('Такого ресурса нет');
-  // Старое предприятие под другой ресурс не переделать
-  if (resource) await db.companies.update({ ticker: company.ticker }, { $set: { resource, level: 0, producing: false, plantSpent: 0 }, $unset: { lastRun: '' } });
-  else await db.companies.update({ ticker: company.ticker }, { $unset: { resource: '', level: '', producing: '', lastRun: '', lastProductionAt: '', plantSpent: '' } });
-  return db.companies.findOne({ ticker: company.ticker });
+  const next = await findActivity(raw);
+  if (next?.resource === company.resource && next?.service === company.service) return { company, name: next?.name };
+  // Старое предприятие под другое дело не переделать
+  await db.companies.update({ ticker: company.ticker }, {
+    $unset: { resource: '', service: '', servicePrice: '', level: '', producing: '', lastRun: '', lastProductionAt: '', plantSpent: '' },
+  });
+  if (next) {
+    const { resource, service } = next;
+    await db.companies.update({ ticker: company.ticker }, { $set: { ...(service ? { service } : { resource }), level: 0, producing: false, plantSpent: 0 } });
+  }
+  return { company, name: next?.name };
 }
 
 // ── Владелец ─────────────────────────────────────────────────────────────────
@@ -122,9 +124,10 @@ async function findPlant(username, ticker) {
   const company = await db.companies.findOne({ ticker: cleanTicker(ticker) });
   if (!company) throw new Error('Компания не найдена');
   if (company.ownerNation !== username) throw new Error('Это может только владелец компании');
-  const doc = company.resource && await db.prices.findOne({ coin: company.resource });
-  if (!doc?.production) throw new Error('У компании нет производства');
-  return { company, recipe: doc.production };
+  const recipe = company.service ? await db.services.findOne({ _id: company.service })
+    : company.resource && (await db.prices.findOne({ coin: company.resource }))?.production;
+  if (!recipe) throw new Error('У компании нет производства');
+  return { company, recipe };
 }
 
 function nextLevelCost(recipe, level) {
@@ -142,7 +145,7 @@ async function buildLevel(username, ticker) {
     $set: { level: level + 1, ...(level === 0 ? { producing: true, lastProductionAt: Date.now() } : {}) },
   });
   await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: cost } });
-  return { company, level: level + 1, cost };
+  return { company, level: level + 1, what: recipe.name || company.resource };
 }
 
 async function setProducing(username, ticker, on) {
@@ -151,6 +154,12 @@ async function setProducing(username, ticker, on) {
   if (!!company.producing === !!on) return;
   // Час отсчитывается заново, иначе простой оплачивался бы как работа
   await db.companies.update({ ticker: company.ticker }, { $set: { producing: !!on, lastProductionAt: Date.now() } });
+}
+
+async function setServicePrice(username, ticker, price) {
+  const { company, recipe } = await findPlant(username, ticker);
+  if (!company.service) throw new Error('Цену назначают только компании с услугами');
+  await services.setPrice(company, recipe, price);
 }
 
 async function buyInput(username, ticker, rawCoin, rawAmount) {
@@ -180,11 +189,25 @@ function planRun(company, doc) {
   return max >= target - EPS ? { made: target, reason: null } : { made: Math.max(0, max), reason };
 }
 
+async function announceIdle(io, company, what) {
+  const text = `🏭 ${company.name} (${company.ticker}) ${what}`;
+  await postEvent(io, text);
+  await notify(io, company.ownerNation, text, `#/company/${company.ticker}`);
+}
+
 async function processProduction(io) {
   const now = Date.now();
   for (const company of await db.companies.find({ producing: true, level: { $gt: 0 } })) {
     // Как и дивиденды: часы, пропущенные на паузе, не навёрстываются
     if (now - (company.lastProductionAt || 0) < HOUR_MS) continue;
+    if (company.service) {
+      const service = await db.services.findOne({ _id: company.service });
+      if (!service) continue;
+      const { made, reason } = await services.runService(company, service, now);
+      // Как и у заводов: о простое один раз. Обычные часы видны на странице компании
+      if (made === 0 && company.lastRun?.made !== 0) await announceIdle(io, company, `осталась без работы: ${reason}`);
+      continue;
+    }
     const doc = await db.prices.findOne({ coin: company.resource });
     if (!doc?.production) continue;
     const { made, reason } = planRun(company, doc);
@@ -207,9 +230,7 @@ async function processProduction(io) {
     const idle = made < 0.0001;
     if (idle && company.lastRun && company.lastRun.made < 0.0001) continue;
     if (idle) {
-      const text = `🏭 ${company.name} (${company.ticker}) остановила производство: ${reason}`;
-      await postEvent(io, text);
-      await notify(io, company.ownerNation, text, `#/company/${company.ticker}`);
+      await announceIdle(io, company, `остановила производство: ${reason}`);
     } else {
       await postEvent(io, `🏭 ${company.name} (${company.ticker}) выпустила ${Number(made.toFixed(4))} ${doc.coin}`);
     }
@@ -220,26 +241,28 @@ async function processProduction(io) {
 async function releaseCoin(coin) {
   await db.companies.update({ resource: coin }, { $unset: { resource: '', level: '', producing: '', lastRun: '', lastProductionAt: '', plantSpent: '' } }, { multi: true });
   await db.prices.update({ [`production.inputs.${coin}`]: { $exists: true } }, { $unset: { [`production.inputs.${coin}`]: '' } }, { multi: true });
+  await db.services.update({ [`inputs.${coin}`]: { $exists: true } }, { $unset: { [`inputs.${coin}`]: '' } }, { multi: true });
 }
 
 // Для карточки компании
-function describePlant(company, doc) {
-  if (!doc?.production) return null;
+function describePlant(company, { doc, service, companies }) {
+  const recipe = service || doc?.production;
+  if (!recipe) return null;
   const level = company.level || 0;
   return {
-    resource: doc.coin, level, maxLevel: MAX_LEVEL,
+    ...(service ? { service: services.describeService(company, service, companies) }
+      : { resource: doc.coin, unitCost: recipe.unitCost, stockCap: recipe.perHour * level * STOCK_HOURS }),
+    level, maxLevel: MAX_LEVEL,
     producing: !!company.producing,
-    perHour:   doc.production.perHour,
-    unitCost:  doc.production.unitCost,
-    inputs:    doc.production.inputs,
-    nextCost:  nextLevelCost(doc.production, level),
-    stockCap:  doc.production.perHour * level * STOCK_HOURS,
+    perHour:   recipe.perHour,
+    inputs:    recipe.inputs,
+    nextCost:  nextLevelCost(recipe, level),
     nextAt:    (company.lastProductionAt || 0) + HOUR_MS,
     lastRun:   company.lastRun || null,
   };
 }
 
 module.exports = {
-  saveResource, expandVault, listResources, assignResource, buildLevel, setProducing, buyInput,
+  saveResource, expandVault, listResources, findActivity, assignActivity, buildLevel, setProducing, setServicePrice, buyInput,
   processProduction, releaseCoin, describePlant,
 };

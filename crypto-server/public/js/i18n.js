@@ -94,7 +94,7 @@ const tr = (() => {
 
   if (LANG === 'ru') return;
 
-  const ATTRS = ['placeholder', 'title', 'aria-label', 'data-label'];
+  const ATTRS = ['placeholder', 'title', 'aria-label', 'data-label', 'label'];
   const SKIP  = new Set(['SCRIPT', 'STYLE', 'TEXTAREA']);
 
   function translateText(node) {

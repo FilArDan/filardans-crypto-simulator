@@ -11,7 +11,8 @@
  */
 const { db, getAllCoins, EXCHANGE_USERNAME, sanitizeIconUrl } = require('../db');
 const { createCompany } = require('./companies');
-const { assignResource, listResources } = require('./production');
+const { findActivity, assignActivity, listResources } = require('./production');
+const { listServices } = require('./services');
 
 const TOTAL_SHARES = 100_000;
 const FOUNDER_PCT  = 50;       // остальное поступает на биржу
@@ -56,7 +57,7 @@ async function checkFree({ username, ticker, name, resource }) {
   if (await db.companies.findOne({ ownerNation: username })) throw new Error('У игрока может быть только одна компания');
   if (RESERVED.has(ticker) || (await getAllCoins()).includes(ticker)) throw new Error(`Тикер ${ticker} уже занят`);
   if ((await db.companies.find({})).some(c => c.name.toLowerCase() === name.toLowerCase())) throw new Error(`Название «${name}» уже занято`);
-  if (resource && !(await db.prices.findOne({ coin: resource }))?.production) throw new Error('Такого ресурса нет');
+  await findActivity(resource);
 }
 
 async function checkMoney({ username, amount, fee }) {
@@ -73,12 +74,12 @@ async function apply(username, body) {
   if (await db.companyApplications.findOne({ username, status: 'pending' })) throw new Error('Твоя заявка уже на рассмотрении');
   const amount = Number(body.amount);
   if (!(amount >= min && amount <= max)) throw new Error(`Вложить можно от $${min} до $${max}`);
-  if (!body.resource) throw new Error('Выбери, что производить');
+  if (!body.resource) throw new Error('Выбери, чем займётся компания');
   const application = {
     username, amount, fee,
     ticker:     checkTicker(body.ticker),
     name:       checkName(body.name),
-    resource:   body.resource === '-' ? '' : String(body.resource).toUpperCase(), // «-» — пока ничего
+    resource:   body.resource === '-' ? '' : String(body.resource), // тикер ресурса, «@код» услуги, «-» — пока ничего
     visibility: body.visibility === 'private' ? 'private' : 'public',
     icon:       sanitizeIconUrl(body.icon),
   };
@@ -94,15 +95,17 @@ async function cancel(username) {
 }
 
 async function playerInfo(username) {
-  const [settings, application, company, resources] = await Promise.all([
+  const [settings, application, company, resources, services] = await Promise.all([
     getSettings(),
     db.companyApplications.findOne({ username }),
     db.companies.findOne({ ownerNation: username }),
     listResources(),
+    listServices(),
   ]);
   return {
     ...settings, ownsCompany: !!company, totalShares: TOTAL_SHARES, founderPct: FOUNDER_PCT,
     resources: resources.map(r => ({ ticker: r.ticker, name: r.name, buildCost: r.buildCost })),
+    services: services.map(s => ({ id: s.id, name: s.name, buildCost: s.buildCost })),
     application: application && application.status !== 'approved'
       ? { status: application.status, name: application.name, ticker: application.ticker, amount: application.amount, fee: application.fee, reason: application.reason || '' }
       : null,
@@ -140,7 +143,7 @@ async function approve(id) {
     await db.wallets.update({ username: a.username }, { $inc: { usd: -a.fee } });
     await db.wallets.update({ username: EXCHANGE_USERNAME }, { $inc: { usd: +a.fee } });
   }
-  if (a.resource) await assignResource(a.ticker, a.resource);
+  if (a.resource) await assignActivity(a.ticker, a.resource);
   await db.companyApplications.update({ _id: a._id }, { $set: { status: 'approved' } });
   return a;
 }

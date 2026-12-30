@@ -506,7 +506,7 @@ function renderCompanies() {
   document.getElementById('applicationsCard').hidden = !applications.length;
   setHtml('applicationsBody', applications.map(a => `<tr>
     <td class="k-name"><span class="coin-text"><strong>${escapeAttr(a.name)} (${escapeAttr(a.ticker)})</strong><span class="coin-name">${escapeAttr(a.username)}</span></span></td>
-    <td class="k-text k-opt2">${a.resource ? escapeAttr(assetName(a.resource)) : '—'}</td>
+    <td class="k-text k-opt2">${a.resource ? escapeAttr(activityName(a.resource)) : '—'}</td>
     <td class="k-text k-opt">${accessText(a.visibility)}</td>
     <td><span class="coin-text"><span>$${fmt(a.amount)}</span><span class="coin-name${a.usd < a.amount + a.fee ? ' dn' : ''}">на счету $${fmt(a.usd, 0)}</span></span></td>
     <td class="k-opt3">$${fmt(a.fee)}</td>
@@ -519,7 +519,7 @@ function renderCompanies() {
     <td>$${fmt(c.price, priceDec(c.ticker))}</td>
     <td class="k-opt3">$${fmt(c.cash)}</td>
     <td class="k-opt2">$${fmtCompact(c.supply * c.price)}</td>
-    <td class="k-text k-opt">${c.plant ? `<span class="coin-text"><span>${escapeAttr(assetName(c.plant.resource))}</span><span class="coin-name">уровень ${c.plant.level}</span></span>` : '—'}</td>
+    <td class="k-text k-opt">${c.plant ? `<span class="coin-text"><span>${escapeAttr(activityName(plantActivity(c.plant)))}</span><span class="coin-name">уровень ${c.plant.level}</span></span>` : '—'}</td>
     <td class="k-text k-opt"><span class="chip">${accessText(c.visibility)}</span></td>` })), emptyRow(6, 'Компаний пока нет'));
 }
 
@@ -639,6 +639,106 @@ function productionHint(form, ticker, price) {
   form.addEventListener('input', update);
   DIALOG_PREPARE.resourceDialog = clear;
   dialogForm('resourceDialog', v => api('POST', '/api/admin/resource/save', { ...v, vol: v.vol / 100, inputs: readInputs(form) }), loadAdminData);
+})();
+
+// ── УСЛУГИ (правила — в game/services.js) ─────────────────────────────────────
+let allServices = [];
+// Дело компании: тикер ресурса или «@код» услуги
+const plantActivity = plant => (plant?.service ? '@' + plant.service.id : plant?.resource || '');
+const activityName  = value => (value.startsWith('@') ? allServices.find(s => '@' + s.id === value)?.name || '—' : assetName(value));
+
+// Первый уровень без соперников по обычной цене
+function serviceProfit(s) {
+  const inputs = Object.entries(s.inputs).reduce((sum, [coin, need]) => sum + need * (prices[coin] || 0), 0);
+  return Math.min(s.perHour, s.demand) * (s.price - inputs) - s.upkeep;
+}
+
+function renderServices() {
+  setRows('servicesBody', allServices.map(s => {
+    const profit = serviceProfit(s);
+    return { key: s.id, html: `
+      <td class="k-name"><span class="coin-text"><strong>${escapeAttr(s.name)}</strong><span class="coin-name">${inputsText(s)}</span></span></td>
+      <td>$${fmt(s.price)}</td>
+      <td class="k-opt3 ${profit < 0 ? 'dn' : ''}">$${fmt(profit)}</td>
+      <td class="k-opt2">${fmtCompact(s.demand)} ${escapeAttr(s.unit)}</td>
+      <td class="k-opt">$${fmt(s.buildCost)}</td>
+      <td class="k-text k-opt">${serviceCompanies(s.id).join(', ') || '—'}</td>` };
+  }), emptyRow(6, 'Услуг пока нет'));
+}
+const serviceCompanies = id => allCompanies.filter(c => c.plant?.service?.id === id).map(c => c.ticker);
+
+const SERVICE_TEMPLATES = [
+  { name: 'Авиаперевозки',  unit: 'пассажиров', price: 100,  demand: 200, perHour: 40, upkeep: 1500, buildCost: 16000, inputs: { OIL: 0.5 } },
+  { name: 'Электростанция', unit: 'МВт·ч',      price: 60,   demand: 300, perHour: 60, upkeep: 1500, buildCost: 14000, inputs: { COAL: 2 } },
+  { name: 'Дата-центр',     unit: 'клиентов',   price: 900,  demand: 20,  perHour: 4,  upkeep: 900,  buildCost: 18000, inputs: { SEMI: 1 } },
+  { name: 'Стройка',        unit: 'домов',      price: 2500, demand: 10,  perHour: 2,  upkeep: 1100, buildCost: 20000, inputs: { STEEL: 15, WOOD: 20 } },
+];
+
+(function initServiceDialog() {
+  const dialog = document.getElementById('serviceDialog'), form = dialog.querySelector('form');
+  const template = document.getElementById('serviceTemplate');
+  let editedId = null;
+  const fill = s => {
+    document.getElementById('serviceFields').innerHTML = `
+      <div class="g2">
+        ${field('Название', 'name', s.name, { type: 'text', attrs: 'maxlength="40" required' })}
+        ${field('Кого или что считаем', 'unit', s.unit, { type: 'text', attrs: 'maxlength="16" placeholder="пассажиров"' })}
+        ${field('Обычная цена ($)', 'price', s.price, { attrs: 'min="0.01" required' })}
+        ${field('Спрос в час на всех', 'demand', s.demand, { attrs: 'min="1" required' })}
+        ${field('Мест в час на уровень', 'perHour', s.perHour, { attrs: 'min="1" required' })}
+        ${field('Содержание уровня в час ($)', 'upkeep', s.upkeep, { attrs: 'min="0" required' })}
+        ${field('Постройка ($)', 'buildCost', s.buildCost, { attrs: 'min="0" required' })}
+      </div>
+      <h3>Сырьё на одного клиента</h3>
+      <div data-inputs>${Object.entries(s.inputs).map(([coin, amount]) => inputRowHtml(coin, amount)).join('')}</div>
+      <div><button type="button" class="btn btn-secondary btn-sm" data-add-input>Добавить сырьё</button></div>`;
+    update();
+  };
+  const update = () => {
+    const num = name => parseFloat(form.elements[name].value) || 0;
+    const s = Object.fromEntries(['price', 'demand', 'perHour', 'upkeep', 'buildCost'].map(name => [name, num(name)]));
+    s.inputs = Object.fromEntries(readInputs(form).map(({ coin, amount }) => [coin, parseFloat(amount) || 0]));
+    const profit = serviceProfit(s);
+    form.querySelector('.live-hint').textContent = !(s.price > 0 && s.perHour > 0 && s.demand > 0) ? ''
+      : (profit > 0 ? `Прибыль первого уровня около $${fmt(profit)} в час, постройка окупится за ${fmt(s.buildCost / profit, 0)} ч.` : `Услуга убыточна: около $${fmt(profit)} в час.`)
+        + ` Биржа потратит на неё не больше $${fmt(s.demand * s.price, 0)} в час.`;
+  };
+  const open = service => {
+    editedId = service?.id || null;
+    document.getElementById('serviceTitle').textContent = service ? 'Услуга' : 'Новая услуга';
+    document.getElementById('serviceTemplateRow').hidden = document.getElementById('serviceDelete').hidden = true;
+    document.getElementById(service ? 'serviceDelete' : 'serviceTemplateRow').hidden = false;
+    form.querySelector('.err-msg').textContent = '';
+    template.innerHTML = optionsHtml([['', 'Пустая'], ...SERVICE_TEMPLATES.map((t, i) => [String(i), t.name])]);
+    fill(service || { inputs: {} });
+  };
+  DIALOG_PREPARE.serviceDialog = () => open(null);
+  // Сырья из заготовки может не быть на рынке: такие строки не подставляем
+  template.addEventListener('change', () => {
+    const t = SERVICE_TEMPLATES[template.value];
+    fill(t ? { ...t, inputs: Object.fromEntries(Object.entries(t.inputs).filter(([coin]) => COINS.includes(coin))) } : { inputs: {} });
+  });
+  form.addEventListener('input', e => { if (e.target !== template) update(); });
+  dialogForm('serviceDialog', v => api('POST', '/api/admin/service/save', { ...v, id: editedId, inputs: readInputs(form) }), loadAdminData);
+
+  const body = document.getElementById('servicesBody');
+  const openRow = e => {
+    const service = allServices.find(s => s.id === e.target.closest('[data-key]')?.dataset.key);
+    if (!service) return;
+    e.preventDefault();
+    open(service);
+    dialog.showModal();
+  };
+  body.addEventListener('click', openRow);
+  body.addEventListener('keydown', e => { if (e.key === 'Enter') openRow(e); });
+  document.getElementById('serviceDelete').addEventListener('click', async () => {
+    const service = allServices.find(s => s.id === editedId), users = serviceCompanies(editedId);
+    if (!confirm([`Удалить услугу «${service.name}»?`, users.length && `Останутся без дела и потеряют всё построенное: ${users.join(', ')}.`].filter(Boolean).join('\n'))) return;
+    const res = await api('POST', '/api/admin/service/delete', { id: editedId });
+    if (res.error) { form.querySelector('.err-msg').textContent = res.error; return; }
+    dialog.close();
+    await loadAdminData();
+  });
 })();
 
 // ── КОНТРАКТЫ (правила — в game/contracts.js) ─────────────────────────────────
@@ -888,12 +988,17 @@ const assetTabs = {
   plant: a => {
     const plant = a.company.plant;
     return `${plant ? `<dl class="plain-facts">${factsHtml([
-      ['Завод', `уровень ${plant.level} из ${plant.maxLevel}`],
+      ['Занятие', escapeAttr(activityName(plantActivity(plant)))],
+      ['Построено', `уровень ${plant.level} из ${plant.maxLevel}`],
       ['Состояние', plant.producing && plant.level > 0 ? 'работает' : 'стоит'],
-      ['Выпуск в час', `${fmt(plant.perHour * plant.level)} ${escapeAttr(resourceOf(plant.resource)?.unit || '')}`],
-    ])}</dl>` : '<p class="hint">Компания пока ничего не производит. Выберите ресурс, и владелец сможет построить завод.</p>'}
+      plant.service ? ['Мест в час', `${fmt(plant.perHour * plant.level, 0)} ${escapeAttr(plant.service.unit)}`]
+        : ['Выпуск в час', `${fmt(plant.perHour * plant.level)} ${escapeAttr(resourceOf(plant.resource)?.unit || '')}`],
+      plant.service && ['Цена', '$' + fmt(plant.service.myPrice)],
+    ].filter(Boolean))}</dl>` : '<p class="hint">Компания пока ничем не занята. Выберите ресурс или услугу, и владелец сможет начать строить.</p>'}
     <form class="trade-form" data-act="companyResource" style="margin-top:14px">
-      <label class="fld">Производит<select name="resource"><option value="">Ничего</option>${optionsHtml(allResources.map(r => [r.ticker, `${r.name} (${r.ticker})`]), plant?.resource)}</select></label>
+      <label class="fld">Чем занимается<select name="resource"><option value="">Ничем</option>
+        <optgroup label="Ресурсы">${optionsHtml(allResources.map(r => [r.ticker, `${r.name} (${r.ticker})`]), plantActivity(plant))}</optgroup>
+        <optgroup label="Услуги">${optionsHtml(allServices.map(s => ['@' + s.id, s.name]), plantActivity(plant))}</optgroup></select></label>
       <button type="submit" class="btn btn-secondary">Назначить</button>
     </form>`;
   },
@@ -962,7 +1067,7 @@ const ITEM_KINDS = {
         : ['Оборот 24 ч', '$' + fmtCompact(marketStatsData[a.ticker]?.volume24 || 0)],
     ],
     tabs: a => [
-      ...(a.company ? [['cash', 'Касса'], ['plant', 'Производство'], ['access', 'Доступ']] : a.resource ? [['production', 'Производство']] : []),
+      ...(a.company ? [['cash', 'Касса'], ['plant', 'Занятие'], ['access', 'Доступ']] : a.resource ? [['production', 'Производство']] : []),
       ['params', 'Торговля'], ['supply', 'Тираж'], ['remove', a.company ? 'Ликвидация' : 'Удаление'],
     ].map(([id, label]) => [id, label, assetTabs[id]]),
   },
@@ -1030,7 +1135,7 @@ async function saveParams(form, a) {
 
 function deleteCoinText({ ticker, type }) {
   const plants = allCompanies.filter(c => c.plant?.resource === ticker).map(c => c.ticker);
-  const users  = allResources.filter(r => ticker in r.inputs).map(r => r.ticker);
+  const users  = [...allResources, ...allServices].filter(r => ticker in r.inputs).map(r => r.ticker || r.name);
   return [
     type === 'resource' ? `Удалить ресурс ${ticker}?` : `Удалить монету ${ticker}?`,
     'Биржа выкупит его у всех по текущей цене.',
@@ -1070,7 +1175,7 @@ const ITEM_ACTIONS = {
   companyParams: async (a, el) => [await post('company/params', { ticker: a.ticker, ...formValues(el) }), 'Сохранено'],
   companyResource: async (a, el) => {
     const resource = el.elements.resource.value, plant = a.company.plant;
-    if (plant?.level > 0 && plant.resource !== resource && !confirm(`Сменить производство ${a.ticker}?\nПостроенное предприятие уровня ${plant.level} пропадёт.`)) return [null];
+    if (plant?.level > 0 && plantActivity(plant) !== resource && !confirm(`Сменить занятие ${a.ticker}?\nПостроенное предприятие уровня ${plant.level} пропадёт.`)) return [null];
     return [await post('company/resource', { ticker: a.ticker, resource }), 'Сохранено'];
   },
   companyAccess: (a, el) => {
@@ -1213,6 +1318,7 @@ function renderAll() {
   renderMarket();
   renderCompanies();
   renderResources();
+  renderServices();
   renderContracts();
   renderUnions();
   renderDex();
@@ -1238,6 +1344,7 @@ const DATA_SOURCES = {
   '/api/admin/restrictions': d => { allRestrictions = d; },
   '/api/admin/companies':    d => { allCompanies = d; },
   '/api/admin/resources':    d => { allResources = d; },
+  '/api/admin/services':     d => { allServices = d; },
   '/api/admin/contracts':    d => { allContracts = d; },
   '/api/admin/founding':     d => { founding = d; },
   '/api/admin/unions':       d => { allUnions = d; },

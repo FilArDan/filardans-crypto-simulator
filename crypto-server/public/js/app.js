@@ -1261,7 +1261,7 @@ document.getElementById('companiesTabs').addEventListener('click', e => {
 
 const companyPrice = c => prices[c.ticker] ?? c.price ?? 0;
 const companyShare = c => (c.supply > 0 ? c.myShares / c.supply : 0);
-const plantGoods   = p => resources[p.resource]?.name || p.resource;
+const plantGoods   = p => p.service?.name || resources[p.resource]?.name || p.resource;
 
 function renderCompanies() {
   if (currentCompany) renderCompanyPage();
@@ -1298,7 +1298,7 @@ function openCompany(ticker) {
   setActiveTab('companies');
   currentCompany = ticker;
   for (const id of ['plantError', 'depositError', 'depositDone']) document.getElementById(id).textContent = '';
-  document.getElementById('depositAmount').value = '';
+  document.getElementById('depositAmount').value = priceInput.value = '';
   renderCompanyPage();
   refreshCompanies().catch(() => {});
 }
@@ -1349,28 +1349,61 @@ function renderCompanyHead(c = openedCompany()) {
 function plantPlan(p) {
   const level  = Math.max(1, p.level);
   const output = p.perHour * level;
+  if (p.service) return servicePlan(p, level, p.service.myPrice);
   const inputs = Object.entries(p.inputs).map(([coin, need]) => [coin, need * output]);
   const profit = tradeUsdForQty(p.resource, 'sell', output) - p.unitCost * output
     - inputs.reduce((sum, [coin, amount]) => sum + tradeUsdForQty(coin, 'buy', amount), 0);
   return { output, inputs, profit };
 }
 
+// Услуга: сколько клиентов придёт за час (та же формула в game/services.js#clientsFor)
+function serviceClients(p, level, price) {
+  const { demand, price: usual, rivals } = p.service;
+  const seats = p.perHour * level, pull = Math.max(0, 2 - price / usual), weight = seats * pull;
+  if (!(weight > 0)) return 0;
+  const coming = demand * weight / (weight + rivals.weight) * Math.max(1, pull);
+  return Math.floor(Math.min(seats, coming) * Math.min(1, pull) + 1e-6);
+}
+function servicePlan(p, level, price) {
+  const output = serviceClients(p, level, price);
+  const inputs = Object.entries(p.inputs).map(([coin, need]) => [coin, need * output]);
+  const profit = output * price - p.service.upkeep * level
+    - inputs.reduce((sum, [coin, amount]) => sum + (amount > 0 ? tradeUsdForQty(coin, 'buy', amount) : 0), 0);
+  return { output, inputs, profit };
+}
+const clientsText = (n, s) => `${fmt(n, 0)} ${s.unit}`;
+
 function renderPlant(c) {
   const p = c.plant;
   document.getElementById('plantCard').classList.toggle('hidden', !p);
   if (!p) return;
   const { output, inputs, profit } = plantPlan(p);
-  document.getElementById('plantTitle').textContent = `Производство: ${plantGoods(p)}`;
+  const s = p.service, level = Math.max(1, p.level);
+  document.getElementById('plantTitle').textContent = `${s ? 'Услуги' : 'Производство'}: ${plantGoods(p)}`;
   const state = document.getElementById('plantState');
   state.textContent = !p.level ? 'Не построено' : p.producing ? 'Работает' : 'Остановлено';
   state.className   = `chip${p.level ? (p.producing ? ' good' : ' bad') : ''}`;
   setHtml('plantLevel', `<span>Уровень ${p.level} из ${p.maxLevel}</span><span class="level-bar">${
     Array.from({ length: p.maxLevel }, (_, i) => `<i${i < p.level ? ' class="on"' : ''}></i>`).join('')}</span>`);
-  setHtml('plantFacts', factsHtml([
+  const profitHtml = `<span class="${profit < 0 ? 'dn' : 'up'}">${fmtRef(profit)}</span>`;
+  setHtml('plantFacts', factsHtml(s ? [
+    ['Мест в час', escapeAttr(clientsText(p.perHour * level, s))],
+    ['Спрос в час на всех', escapeAttr(clientsText(s.demand, s))],
+    ['Соперников', fmt(s.rivals.count, 0)],
+    ['Обычная цена', fmtRef(s.price)],
+    ['Ваша цена', fmtRef(s.myPrice)],
+    ['Клиентов ожидается', escapeAttr(clientsText(output, s))],
+    ['Сырьё в час', inputs.map(([coin, amount]) => fmtGoods(amount, coin)).join(', ')],
+    ['Содержание в час', fmtRef(s.upkeep * level)],
+    ['Прибыль в час по рынку', profitHtml],
+    ['Оплата через', p.level && p.producing && '<span id="plantTimer"></span>'],
+    ['За прошлый час', p.lastRun && `${escapeAttr(clientsText(p.lastRun.made, s))}, +${fmtRef(p.lastRun.income)}`],
+    ['Что помешало', p.lastRun?.reason && `<span class="dn">${escapeAttr(p.lastRun.reason)}</span>`],
+  ] : [
     ['Выпуск в час', fmtGoods(output, p.resource)],
     ['Расходы в час', fmtRef(p.unitCost * output)],
     ['Сырьё в час', inputs.map(([coin, amount]) => fmtGoods(amount, coin)).join(', ')],
-    ['Прибыль в час по рынку', `<span class="${profit < 0 ? 'dn' : 'up'}">${fmtRef(profit)}</span>`],
+    ['Прибыль в час по рынку', profitHtml],
     ['Партия через', p.level && p.producing && '<span id="plantTimer"></span>'],
     ['Прошлая партия', p.lastRun && fmtGoods(p.lastRun.made, p.resource)],
     ['Что помешало', p.lastRun?.reason && `<span class="dn">${escapeAttr(p.lastRun.reason)}</span>`],
@@ -1382,7 +1415,27 @@ function renderPlant(c) {
   build.textContent = p.level ? `Улучшить за ${fmtRef(p.nextCost)}` : `Построить за ${fmtRef(p.nextCost)}`;
   toggle.classList.toggle('hidden', !p.level);
   toggle.textContent = p.producing ? 'Остановить' : 'Запустить';
+  document.getElementById('priceForm').classList.toggle('hidden', !s || c.ownerNation !== myUsername);
+  if (s) renderPriceHint();
 }
+
+// Своя цена услуги: пока набирают, показываем, что изменится
+const priceInput = document.getElementById('servicePrice');
+function renderPriceHint() {
+  const p = openedCompany()?.plant, price = parseFloat(priceInput.value);
+  if (!p?.service) return;
+  priceInput.placeholder = p.service.myPrice;
+  const plan = price > 0 && servicePlan(p, Math.max(1, p.level), price);
+  document.getElementById('priceHint').textContent = plan
+    ? `Ожидается: ${clientsText(plan.output, p.service)}, прибыль ${fmtRef(plan.profit)} в час`
+    : 'Дешевле обычного — клиентов больше, дороже — меньше. По двойной цене не придёт никто.';
+}
+priceInput.addEventListener('input', renderPriceHint);
+document.getElementById('priceForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  await plantAction('', '/api/company/price', { price: priceInput.value });
+  if (!document.getElementById('plantError').textContent) { priceInput.value = ''; renderPriceHint(); }
+});
 
 // Обратный отсчёт до партии. Её выпускает ближайший тик после нуля,
 // поэтому на нуле переспрашиваем сервер, пока не придёт новый срок.
@@ -1411,11 +1464,11 @@ async function plantAction(question, path, body) {
 }
 document.getElementById('plantBuild').addEventListener('click', () => {
   const { ticker, plant: p } = openedCompany();
-  plantAction(`Построить уровень ${p.level + 1} за ${fmtRef(p.nextCost)}?\nВыпуск станет ${fmtGoods(p.perHour * (p.level + 1), p.resource)} в час. Деньги уйдут из кассы ${ticker}.`, '/api/company/build');
+  plantAction(`Построить уровень ${p.level + 1} за ${fmtRef(p.nextCost)}?\n${p.service ? 'Мест станет' : 'Выпуск станет'} ${p.service ? clientsText(p.perHour * (p.level + 1), p.service) : fmtGoods(p.perHour * (p.level + 1), p.resource)} в час. Деньги уйдут из кассы ${ticker}.`, '/api/company/build');
 });
 document.getElementById('plantToggle').addEventListener('click', () => {
-  const on = !openedCompany().plant.producing;
-  plantAction(on ? '' : 'Остановить производство?\nНачатый час пропадёт.', '/api/company/producing', { on });
+  const { producing, service } = openedCompany().plant, on = !producing;
+  plantAction(on ? '' : `${service ? 'Остановить работу?' : 'Остановить производство?'}\nНачатый час пропадёт.`, '/api/company/producing', { on });
 });
 
 // Склад: сырьё, готовая продукция и монеты с контрактов (game/contracts.js)
@@ -1423,7 +1476,7 @@ function renderStock(c) {
   const own = c.ownerNation === myUsername, p = c.plant;
   const { inputs, output } = p ? plantPlan(p) : { inputs: [], output: 0 };
   const need  = Object.fromEntries(inputs);
-  const coins = [...new Set([...(p ? [p.resource] : []), ...Object.keys(need), ...Object.keys(c.held)])];
+  const coins = [...new Set([...(p?.resource ? [p.resource] : []), ...Object.keys(need), ...Object.keys(c.held)])];
   setHtml('stockBody', coins.map(coin => {
     const amount = c.held[coin] || 0, unit = resources[coin]?.unit || '';
     const flow   = coin === p?.resource ? `<span class="up">+${fmtAmount(output)}</span>` : need[coin] ? `<span class="dn">−${fmtAmount(need[coin])}</span>` : '—';
@@ -1435,7 +1488,7 @@ function renderStock(c) {
       <td class="s-wide">${flow}</td>
       <td>${left}</td>
       <td class="s-wide">${fmtCompactRef(amount * (prices[coin] || 0))}</td>
-      <td class="stock-act">${own && need[coin] ? `<button type="button" class="buy-btn" data-stock="buy" data-coin="${coin}">Купить</button>` : ''}${
+      <td class="stock-act">${own && coin in need ? `<button type="button" class="buy-btn" data-stock="buy" data-coin="${coin}">Купить</button>` : ''}${
         own && amount > 0 ? `<button type="button" class="buy-btn" data-stock="sell" data-coin="${coin}">Продать</button>` : ''}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="6" class="table-empty">Склад пуст</td></tr>');
@@ -1470,7 +1523,9 @@ function stockAmount() {
   const { side, coin, share } = stockDeal, c = openedCompany();
   if (!share) return parseFloat(stockInput.value) || 0;
   if (side === 'sell') return (c.held[coin] || 0) * (share / 100);
-  return (Object.fromEntries(plantPlan(c.plant).inputs)[coin] || 0) * share;
+  // У услуги без клиентов расход нулевой: считаем запас на полную загрузку
+  const p = c.plant;
+  return (Object.fromEntries(plantPlan(p).inputs)[coin] || p.inputs[coin] * p.perHour * Math.max(1, p.level) || 0) * share;
 }
 
 function renderStockDeal() {
@@ -1554,6 +1609,7 @@ async function loadFounding() {
   fillOptions(field.resource, [
     ['', 'Выберите'],
     ...res.resources.map(r => [r.ticker, `${r.name} — завод ${fmtRef(r.buildCost)}`]),
+    ...res.services.map(s => ['@' + s.id, `Услуга: ${s.name} — ${fmtRef(s.buildCost)}`]),
     ['-', 'Пока ничего'],
   ]);
   field.amount.min = res.min;

@@ -218,7 +218,7 @@
     <form id="alertForm" class="trade-form" novalidate>
       <div class="qb-head"><h2 id="alertTitle"></h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
       <div class="trade-row"><span>Цена сейчас</span><b id="alertNow"></b></div>
-      <label class="input-box"><span>Цена</span><input id="alertPrice" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+      <label class="input-box"><span>Цена</span><input id="alertPrice" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USD</span></label>
       <div class="trade-presets">
         <button type="button" class="trade-preset-btn" data-alert-pct="-10">−10%</button>
         <button type="button" class="trade-preset-btn" data-alert-pct="-5">−5%</button>
@@ -256,7 +256,7 @@
           <div class="big-num" id="loanDue">—</div>
           <div class="margin-bar"><span id="marginFill"></span><i title="Порог маржин-колла"></i></div>
           <dl id="loanFacts" class="plain-facts"></dl>
-          <label class="input-box"><span>Вернуть</span><input id="repayAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+          <label class="input-box"><span>Вернуть</span><input id="repayAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USD</span></label>
           <div class="trade-presets" data-presets>
             <button type="button" class="trade-preset-btn" data-pct="25">25%</button><button type="button" class="trade-preset-btn" data-pct="50">50%</button>
             <button type="button" class="trade-preset-btn" data-pct="75">75%</button><button type="button" class="trade-preset-btn" data-pct="100">100%</button>
@@ -268,7 +268,7 @@
         <form id="loanForm" class="trade-form" novalidate>
           <div class="hint">Можно взять</div>
           <div class="big-num" id="loanMax">—</div>
-          <label class="input-box"><span>Сумма</span><input id="loanAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+          <label class="input-box"><span>Сумма</span><input id="loanAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USD</span></label>
           <div class="trade-presets" data-presets>
             <button type="button" class="trade-preset-btn" data-pct="25">25%</button><button type="button" class="trade-preset-btn" data-pct="50">50%</button>
             <button type="button" class="trade-preset-btn" data-pct="75">75%</button><button type="button" class="trade-preset-btn" data-pct="100">100%</button>
@@ -285,7 +285,7 @@
         <form id="transferForm" class="trade-form" novalidate>
           <div class="trade-row"><span>Доступно</span><b id="transferAvail">—</b></div>
           <label class="fld">Получатель<select id="transferTarget"></select></label>
-          <label class="input-box"><span>Сумма</span><input id="transferAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+          <label class="input-box"><span>Сумма</span><input id="transferAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USD</span></label>
           <div class="err-msg" id="transferError" role="alert"></div>
           <button type="submit" class="btn btn-primary trade-btn-main">Перевести</button>
           <div class="trade-done" id="transferDone" role="status"></div>
@@ -395,7 +395,7 @@
           <button type="button" class="btn btn-secondary btn-sm" id="plantToggle"></button>
         </div>
         <form id="priceForm" class="trade-form price-form hidden" novalidate>
-          <label class="input-box"><span>Своя цена</span><input id="servicePrice" type="number" step="any" min="0"><span class="input-unit">USC</span></label>
+          <label class="input-box"><span>Своя цена</span><input id="servicePrice" type="number" step="any" min="0"><span class="input-unit">USD</span></label>
           <button type="submit" class="btn btn-secondary btn-sm">Сменить цену</button>
           <p id="priceHint" class="muted"></p>
         </form>
@@ -420,7 +420,7 @@
         <div class="big-num" id="companyCash">—</div>
         <dl id="companyDividends" class="plain-facts"></dl>
         <form id="depositForm" class="trade-form" novalidate>
-          <label class="input-box"><span>Взнос</span><input id="depositAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+          <label class="input-box"><span>Взнос</span><input id="depositAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USD</span></label>
           <div class="err-msg" id="depositError" role="alert"></div>
           <button type="submit" class="btn btn-secondary btn-sm btn-block">Внести в кассу</button>
           <div class="trade-done" id="depositDone" role="status"></div>
@@ -452,7 +452,7 @@
         <label class="fld">Тикер<input name="ticker" type="text" minlength="2" maxlength="8" required style="text-transform:uppercase"></label>
         <label class="fld">Чем займётся<select name="resource" required></select></label>
         <label class="fld">Кто может покупать акции<select name="visibility"><option value="public">Все игроки и боты</option><option value="private">Только я и мои союзы</option></select></label>
-        <label class="fld">Вложить в кассу (USC)<input name="amount" type="number" step="any" required></label>
+        <label class="fld">Вложить в кассу (USD)<input name="amount" type="number" step="any" required></label>
         <label class="fld">Иконка, ссылка (необязательно)<input name="icon" type="url" maxlength="500" placeholder="https://.../logo.png"></label>
       </div>
       <div id="foundingHint" class="muted"></div>
@@ -476,8 +476,8 @@
         <label class="fld" data-for="supply">Количество<input name="amount" type="number" step="any" min="0.0001" placeholder="1000"></label>
         <label class="fld hidden" data-for="story">Название<input name="title" type="text" maxlength="80" placeholder="Охранять караван"></label>
         <label class="fld">Описание<input name="description" type="text" maxlength="500"></label>
-        <label class="fld">Награда (USC, уйдёт из кассы сразу)<input name="reward" type="number" step="any" min="1" required></label>
-        <label class="fld">Залог исполнителя (USC)<input name="deposit" type="number" step="any" min="0" value="0"></label>
+        <label class="fld">Награда (USD, уйдёт из кассы сразу)<input name="reward" type="number" step="any" min="1" required></label>
+        <label class="fld">Залог исполнителя (USD)<input name="deposit" type="number" step="any" min="0" value="0"></label>
         <label class="fld">Срок после взятия (часов)<input name="hours" type="number" step="any" min="0.1" max="720" value="24" required></label>
       </div>
       <div class="muted" data-f="hint"></div>
@@ -525,7 +525,7 @@
         <div class="qb-head"><h2 id="liqTitle"></h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
         <div class="text-tabs" id="liqModes"><button type="button" data-mode="add">Внести</button><button type="button" data-mode="remove">Вывести</button></div>
         <div id="liqAdd" class="trade-form">
-          <label class="input-box"><span>Сумма</span><input id="liqUsd" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+          <label class="input-box"><span>Сумма</span><input id="liqUsd" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USD</span></label>
           <label class="input-box" id="liqCoinField"><span>Кол-во</span><input id="liqCoin" type="number" step="any" min="0" placeholder="0"><span class="input-unit" id="liqCoinUnit"></span></label>
         </div>
         <div id="liqRemove" class="trade-presets">
@@ -599,7 +599,7 @@
           </div>
           <div class="trade-row"><span>Доступно</span><b id="tradeAvail">—</b></div>
           <label class="input-box hidden" id="tradePriceField">
-            <span>Цена</span><input id="tradePrice" type="number" step="any" min="0" placeholder="0.00"><span class="input-unit">USC</span>
+            <span>Цена</span><input id="tradePrice" type="number" step="any" min="0" placeholder="0.00"><span class="input-unit">USD</span>
           </label>
           <label class="input-box">
             <span id="tradeAmountLbl">Сумма</span><input id="tradeAmount" type="number" step="any" min="0" placeholder="0">

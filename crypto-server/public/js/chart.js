@@ -416,7 +416,7 @@ function setupTooltip(container, gc) {
         return `<div>O ${chartPrice(d.open, c)} H ${chartPrice(d.high, c)} L ${chartPrice(d.low, c)} C ${chartPrice(d.close, c)}</div>`
           + (sma ? `<div class="legend-sma">SMA ${SMA_PERIOD}: ${chartPrice(sma, c)}</div>` : '');
       }
-      return hovering ? `<div>USC ${chartPrice(d.value, c)}</div>` : ''; // текущая цена и так на виду
+      return hovering ? `<div>$${chartPrice(d.value, c)}</div>` : ''; // текущая цена и так на виду
     }).join('');
     tooltipEl.innerHTML = lines && lines + time;
     tooltipEl.classList.toggle('hidden', !lines);

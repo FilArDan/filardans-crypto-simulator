@@ -81,7 +81,7 @@ async function getSpreads() {
 
 // Валюта государства — чисто отображаемый «скин» над общим расчётным юнитом.
 // Пока ГМ не задал свою — используется дефолт без видимых отличий.
-const DEFAULT_CURRENCY = { code: 'USC', name: 'Единый кредит', symbol: 'USC ', rate: 1 };
+const DEFAULT_CURRENCY = { code: 'USD', name: 'Доллар', symbol: '$', rate: 1 };
 async function getCurrency(nation) {
   const doc = await db.currencies.findOne({ nation });
   return doc
@@ -553,16 +553,16 @@ router.post('/admin/currency/params', auth, adminOnly, async (req, res) => {
     if (!Number.isFinite(numRate) || numRate <= 0) return res.status(400).json({ error: 'Неверный курс' });
 
     const patch = {
-      code:   String(code   || 'USC').trim().slice(0, 8).toUpperCase(),
-      name:   String(name   || 'Единый кредит').trim().slice(0, 32),
-      symbol: String(symbol || 'USC ').trim().slice(0, 4),
+      code:   String(code   || 'USD').trim().slice(0, 8).toUpperCase(),
+      name:   String(name   || 'Доллар').trim().slice(0, 32),
+      symbol: String(symbol || '$').trim().slice(0, 4),
       rate:   numRate,
       updatedAt: Date.now(),
     };
     await db.currencies.update({ nation }, { $set: { nation, ...patch } }, { upsert: true });
 
     const io = req.app.get('io');
-    await postAdminEvent(io, `Админ установил валюту игрока ${nation}: ${patch.name} (${patch.code}), курс 1 ${patch.code} = USC ${patch.rate}`);
+    await postAdminEvent(io, `Админ установил валюту игрока ${nation}: ${patch.name} (${patch.code}), курс 1 ${patch.code} = $${patch.rate}`);
     io.emit('currencyUpdate', { nation, currency: patch });
     res.json({ ok: true, currency: patch });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -1509,8 +1509,8 @@ router.post('/amm/swap', auth, async (req, res) => {
     const wallet = await db.wallets.findOne({ username: req.session.username });
     const io = req.app.get('io');
     const txt = action === 'buy'
-      ? `${req.session.username} купил ${result.received.toFixed(6)} ${clean} на AMM за ${result.spent.toFixed(2)} USC`
-      : `${req.session.username} продал ${result.spent.toFixed(6)} ${clean} на AMM за ${result.received.toFixed(2)} USC`;
+      ? `${req.session.username} купил ${result.received.toFixed(6)} ${clean} на AMM за ${result.spent.toFixed(2)} USD`
+      : `${req.session.username} продал ${result.spent.toFixed(6)} ${clean} на AMM за ${result.received.toFixed(2)} USD`;
     await postEvent(io, txt);
     io.emit('walletUpdate', { username: req.session.username, wallet });
     io.emit('ammPoolUpdate', { ticker: clean });
@@ -1557,7 +1557,7 @@ router.delete('/admin/amm/pool/:ticker', auth, adminOnly, async (req, res) => {
         const wallet = await db.wallets.findOne({ username: r.username });
         io.emit('walletUpdate', { username: r.username, wallet });
       }
-      await postAdminEvent(io, `🛑 Админ принудительно удалил AMM-пул ${ticker} — ликвидность возвращена ${refunds.length} держател${refunds.length === 1 ? 'ю' : 'ям'} (${refunds.map(r => `${r.username}: ${r.coinOut.toFixed(4)} ${ticker} + ${r.usdOut.toFixed(2)} USC`).join(', ')})`);
+      await postAdminEvent(io, `🛑 Админ принудительно удалил AMM-пул ${ticker} — ликвидность возвращена ${refunds.length} держател${refunds.length === 1 ? 'ю' : 'ям'} (${refunds.map(r => `${r.username}: ${r.coinOut.toFixed(4)} ${ticker} + ${r.usdOut.toFixed(2)} USD`).join(', ')})`);
     }
 
     io.emit('ammPoolUpdate', { ticker });

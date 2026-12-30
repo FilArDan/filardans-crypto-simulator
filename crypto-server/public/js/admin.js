@@ -901,7 +901,7 @@ const personTabs = {
     : '<div class="empty-note">Кредита нет</div>'),
 
   currency: p => {
-    const cur = allCurrencies.find(c => c.nation === p.name) || { code: 'USC', name: 'Единый кредит', symbol: 'USC ', rate: 1 };
+    const cur = allCurrencies.find(c => c.nation === p.name) || { code: 'USD', name: 'Доллар', symbol: '$', rate: 1 };
     return `<form class="trade-form" data-act="currency">
       <p class="hint">В этой валюте игрок видит свои деньги. На цены и расчёты она не влияет.</p>
       <div class="g2">

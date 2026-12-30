@@ -51,14 +51,15 @@ function toggleFavorite(ticker) {
 
 // Местная валюта государства — чисто отображаемый «скин»: внутри всё считается
 // в общем расчётном юните, здесь только конвертация для показа игроку.
-let myCurrency = { code: 'USC', name: 'Единый кредит', symbol: 'USC ', rate: 1 };
+let myCurrency = { code: 'USD', name: 'Доллар', symbol: '$', rate: 1 };
 function toLocal(refAmount) { return (Number(refAmount) || 0) / (myCurrency.rate || 1); }
-function fmtLocal(refAmount, dec = 2) { return myCurrency.symbol + fmt(toLocal(refAmount), dec); }
+// Минус ставим перед знаком валюты: -$5
+const withSymbol = (symbol, text) => (text.startsWith('-') ? '-' + symbol + text.slice(1) : symbol + text);
+function fmtLocal(refAmount, dec = 2) { return withSymbol(myCurrency.symbol, fmt(toLocal(refAmount), dec)); }
 
-// Главная референсная валюта — «Единый кредит» (United Standardised Credit,
-// USC): тот самый общий расчётный юнит, в котором всё считается на бэкенде.
-const REF_SYMBOL = 'USC ';
-function fmtRef(refAmount, dec = 2) { return REF_SYMBOL + fmt(refAmount, dec); }
+// Главная валюта — доллар: в нём всё считается на сервере.
+const REF_SYMBOL = '$';
+function fmtRef(refAmount, dec = 2) { return withSymbol(REF_SYMBOL, fmt(refAmount, dec)); }
 
 // Компактная запись больших чисел (тыс./млн/млрд/трлн) — для Market Cap:
 // с ростом кастомных монет и компаний цельные суммы (десятки миллиардов
@@ -76,7 +77,7 @@ function fmtCompact(n) {
   }
   return sign + fmt(abs, 0);
 }
-function fmtCompactRef(refAmount) { return REF_SYMBOL + fmtCompact(refAmount); }
+function fmtCompactRef(refAmount) { return withSymbol(REF_SYMBOL, fmtCompact(refAmount)); }
 
 // Средства, зарезервированные под лимитные ордера (в кошельке их уже нет)
 let lastLockedUsd   = 0;
@@ -802,7 +803,7 @@ function renderOverview() {
 })();
 
 // ── Быстрая сделка по рынку: покупка из списка, в упрощённом режиме и продажа ──
-// Покупаем на сумму в USC, продаём количество.
+// Покупаем на сумму в USD, продаём количество.
 const quick = { coin: null, side: 'buy', pct: null };
 const quickDialog = document.getElementById('quickBuy');
 const quickInput  = document.getElementById('quickBuyUsd');
@@ -813,7 +814,7 @@ function openQuickTrade(coin, side) {
   document.getElementById('quickBuyTitle').textContent = `${buy ? 'Купить' : 'Продать'} ${coin}`;
   document.getElementById('quickBuyAvail').textContent = buy ? fmtRef(lastWallet?.usd || 0) : fmtGoods(lastWallet?.[coin] || 0, coin);
   document.getElementById('quickBuyLbl').textContent   = buy ? 'Сумма' : 'Кол-во';
-  document.getElementById('quickBuyUnit').textContent  = buy ? 'USC' : resources[coin]?.unit || coin;
+  document.getElementById('quickBuyUnit').textContent  = buy ? 'USD' : resources[coin]?.unit || coin;
   document.getElementById('quickBuyPresets').innerHTML = (buy ? [['100', '100'], ['1000', '1 000'], ['10000', '10 000'], ['100%', 'Max']]
     : ['25%', '50%', '75%', '100%'].map(p => [p, p]))
     .map(([value, text]) => `<button type="button" class="trade-preset-btn" data-quick="${value}">${text}</button>`).join('');
@@ -936,7 +937,7 @@ async function loadAmmPools() {
   renderDex();
 }
 
-const dex = { coin: null, side: 'buy', pct: null }; // что меняем; одна из сторон всегда USC
+const dex = { coin: null, side: 'buy', pct: null }; // что меняем; одна из сторон всегда USD
 const dexInput = document.getElementById('dexAmount');
 const poolReady = p => p?.reserveCoin > 0 && p.reserveUsd > 0;
 const dexPool   = () => ammPools.find(p => p.ticker === dex.coin);
@@ -969,7 +970,7 @@ function renderDex() {
   setHtml('dexPools', [...ammPools].sort((a, b) => b.reserveUsd - a.reserveUsd).map(p => {
     const ready = poolReady(p), diff = ready && prices[p.ticker] > 0 ? (p.price / prices[p.ticker] - 1) * 100 : null;
     return `<tr class="asset-row${p.ticker === dex.coin ? ' on' : ''}" data-pool="${p.ticker}">
-      <td class="k-name"><div class="coin-cell">${iconHtml(p.ticker)}<div class="coin-text"><b>${p.ticker}<span class="pair"> / USC</span></b><span class="coin-name">${escapeAttr(resources[p.ticker]?.name || marketStats[p.ticker]?.name || '')}</span></div></div></td>
+      <td class="k-name"><div class="coin-cell">${iconHtml(p.ticker)}<div class="coin-text"><b>${p.ticker}<span class="pair"> / USD</span></b><span class="coin-name">${escapeAttr(resources[p.ticker]?.name || marketStats[p.ticker]?.name || '')}</span></div></div></td>
       <td class="k-price">${ready ? `<b>${fmtRef(p.price, priceDecimals(p.price))}</b>` : '<span class="muted">пул пуст</span>'}</td>
       <td class="k-h24">${pctHtml(diff)}</td>
       <td class="k-cap">${fmtCompactRef(p.reserveUsd * 2)}</td>
@@ -984,8 +985,8 @@ function renderDexForm() {
   const { coin, side, pct } = dex, buy = side === 'buy', plan = dexPlan(), ready = poolReady(dexPool());
   const have = dexBalance();
   document.getElementById('dexAvail').textContent = buy ? fmtRef(have) : fmtGoods(have, coin);
-  document.getElementById('dexFrom').textContent  = buy ? 'USC' : inUnit(coin);
-  document.getElementById('dexTo').textContent    = buy ? inUnit(coin) : 'USC';
+  document.getElementById('dexFrom').textContent  = buy ? 'USD' : inUnit(coin);
+  document.getElementById('dexTo').textContent    = buy ? inUnit(coin) : 'USD';
   document.querySelectorAll('#dexForm [data-pct]').forEach(b => b.classList.toggle('on', Number(b.dataset.pct) === pct));
   if (pct) dexInput.value = buy ? Math.floor(have * pct) / 100 : Number((have * (pct / 100)).toPrecision(8));
   document.getElementById('dexOut').textContent = !plan ? '0' : buy ? fmtAmount(plan.out) : fmt(plan.out, 2);
@@ -1001,7 +1002,7 @@ function selectDexPool(ticker) {
   Object.assign(dex, { coin: ticker, pct: null });
   dexInput.value = '';
   document.getElementById('dexError').textContent = document.getElementById('dexDone').textContent = '';
-  document.getElementById('dexChartTitle').textContent = `${ticker} / USC`;
+  document.getElementById('dexChartTitle').textContent = `${ticker} / USD`;
   loadDexChart();
 }
 
@@ -1055,7 +1056,7 @@ const liqPool   = () => ammPools.find(p => p.ticker === liq.coin);
 
 function openLiquidity(coin) {
   Object.assign(liq, { coin, mode: 'add', pct: 100 });
-  document.getElementById('liqTitle').textContent = `Ликвидность ${coin} / USC`;
+  document.getElementById('liqTitle').textContent = `Ликвидность ${coin} / USD`;
   document.getElementById('liqCoinUnit').textContent = inUnit(coin);
   document.getElementById('liqUsd').value = document.getElementById('liqCoin').value = '';
   document.getElementById('liqError').textContent = '';
@@ -1936,7 +1937,7 @@ function portfolioCoinValue(wallet, p, coins) {
 
 // Итого, монеты и наличные показываются в местной валюте
 // игрока (её задаёт админ) — это то, что видит игрок каждый день.
-// Референсный эквивалент в кредитах (USC) — мелким текстом снизу, только
+// Референсный эквивалент в долларах — мелким текстом снизу, только
 // когда у игрока действительно свой курс (иначе строка не нужна).
 function updateBudgetLocal(refTotal) {
   const elLocal = document.getElementById('sTotalLocal');
@@ -2044,7 +2045,7 @@ function renderTradeForm() {
   document.getElementById('tradeAvail').textContent = buy ? fmtRef(cash) + local(cash) : fmtGoods(lastWallet?.[coin] || 0, coin);
   document.getElementById('tradePriceField').classList.toggle('hidden', kind !== 'limit');
   document.getElementById('tradeAmountLbl').textContent = unit === 'usd' ? 'Сумма' : 'Кол-во';
-  document.getElementById('tradeUnit').textContent = `${unit === 'usd' ? 'USC' : resources[coin]?.unit || coin} ⇄`;
+  document.getElementById('tradeUnit').textContent = `${unit === 'usd' ? 'USD' : resources[coin]?.unit || coin} ⇄`;
 
   const plan = tradePlan();
   if (pct) tradeInput.value = plan ? (unit === 'usd' ? plan.usd.toFixed(2) : Number(plan.qty.toPrecision(8))) : '';

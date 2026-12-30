@@ -98,7 +98,7 @@ async function createPool(ticker) {
 // По умолчанию удалить можно только полностью пустой пул. С force:true ГМ
 // может снести пул и при живой ликвидности — тогда каждому держателю
 // LP-долей сначала возвращается его пропорциональная часть текущих
-// резервов (и монета, и USC) на кошелёк, и только потом пул удаляется.
+// резервов (и монета, и USD) на кошелёк, и только потом пул удаляется.
 async function deletePool(ticker, { force } = {}) {
   const pool = await db.ammPools.findOne({ ticker });
   if (!pool) throw new Error('Пул не найден');
@@ -123,14 +123,14 @@ async function deletePool(ticker, { force } = {}) {
 // ── Ликвидность ──────────────────────────────────────────────────────────────
 // Первый провайдер сам задаёт стартовую цену пула (вносит обе стороны в
 // произвольном соотношении). Если резервы уже есть — вносить можно только в
-// текущей пропорции, поэтому от игрока принимается только сумма в USC, а
+// текущей пропорции, поэтому от игрока принимается только сумма в USD, а
 // количество монеты сервер довычисляет сам по актуальному курсу пула (иначе
 // клиент мог бы протащить произвольное соотношение и исказить цену).
 async function addLiquidity(username, ticker, usdAmt, coinAmtForInitial) {
   const pool = await db.ammPools.findOne({ ticker });
   if (!pool) throw new Error('Пул не найден');
   usdAmt = Number(usdAmt);
-  if (!Number.isFinite(usdAmt) || usdAmt <= 0) throw new Error('Неверная сумма USC');
+  if (!Number.isFinite(usdAmt) || usdAmt <= 0) throw new Error('Неверная сумма USD');
 
   const wallet = await db.wallets.findOne({ username });
   if (!wallet) throw new Error('Кошелёк не найден');
@@ -139,14 +139,14 @@ async function addLiquidity(username, ticker, usdAmt, coinAmtForInitial) {
   if (pool.totalShares <= 0) {
     coinAmt = Number(coinAmtForInitial);
     if (!Number.isFinite(coinAmt) || coinAmt <= 0)
-      throw new Error('Для первого вклада в пустой пул укажите и сумму USC, и количество монеты — вместе они зададут стартовую цену');
-    sharesMinted = usdAmt; // базовая единица LP-доли при основании пула — 1 доля ≈ 1 USC
+      throw new Error('Для первого вклада в пустой пул укажите и сумму USD, и количество монеты — вместе они зададут стартовую цену');
+    sharesMinted = usdAmt; // базовая единица LP-доли при основании пула — 1 доля ≈ 1 USD
   } else {
     coinAmt = usdAmt * (pool.reserveCoin / pool.reserveUsd);
     sharesMinted = pool.totalShares * (usdAmt / pool.reserveUsd);
   }
 
-  if ((wallet.usd || 0) < usdAmt) throw new Error('Недостаточно USC');
+  if ((wallet.usd || 0) < usdAmt) throw new Error('Недостаточно USD');
   if ((wallet[ticker] || 0) < coinAmt) throw new Error(`Недостаточно ${ticker}`);
   await assertCanSell(wallet, ticker, coinAmt);
 
@@ -216,8 +216,8 @@ async function swap(username, ticker, action, amount) {
   if (!wallet) throw new Error('Кошелёк не найден');
 
   if (action === 'buy') {
-    // amount — сколько USC тратим, получаем монету
-    if ((wallet.usd || 0) < amount) throw new Error('Недостаточно USC');
+    // amount — сколько USD тратим, получаем монету
+    if ((wallet.usd || 0) < amount) throw new Error('Недостаточно USD');
     const coinOut = swapOut(pool.reserveUsd, pool.reserveCoin, amount);
     if (coinOut >= pool.reserveCoin) throw new Error('Слишком крупная сделка для этого пула');
     const newReserveUsd  = pool.reserveUsd + amount;
@@ -229,7 +229,7 @@ async function swap(username, ticker, action, amount) {
   }
 
   if (action === 'sell') {
-    // amount — сколько монеты продаём, получаем USC
+    // amount — сколько монеты продаём, получаем USD
     amount = clipToBalance(amount, wallet[ticker] || 0);
     if ((wallet[ticker] || 0) < amount) throw new Error(`Недостаточно ${ticker}`);
     await assertCanSell(wallet, ticker, amount);

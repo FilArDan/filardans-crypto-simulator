@@ -5,7 +5,7 @@
  *
  * Уровень хранится в db.prices.level как отклонение от базовой цены в
  * логарифмах: { x — где он сейчас, target — куда идёт, pace — как быстро,
- * left — сколько тиков до следующей смены }. Если админ сменит базовую цену,
+ * left — сколько тиков до следующей смены, past — прошлые уровни }. Если админ сменит базовую цену,
  * уровень сдвинется вместе с ней.
  *
  * Игрокам уровень не показываем: по нему видно, куда пойдёт цена.
@@ -13,6 +13,8 @@
 const PERIOD = [1440, 5040];   // тиков между сменами: 2–7 часов при тике 5 секунд
 const PACE   = [0.003, 0.015]; // доля оставшегося пути за тик: иногда рывок, иногда плавный ход
 const MIN_STEP = 0.35;         // новый уровень не ближе этой доли размаха, иначе смена незаметна
+const PAST_KEPT = 2;           // сколько прошлых уровней помним
+const PAST_STEP = 0.2;         // и насколько далеко от них держимся: иначе цена то и дело возвращалась бы на старое место
 const MAX_SWING = 3;
 
 const between = ([min, max]) => min + Math.random() * (max - min);
@@ -31,14 +33,18 @@ function nextLevel(doc) {
     const x = Math.max(-range, Math.min(range, Math.log(doc.price / (doc.basePrice || doc.price))));
     return { x, target: x, pace: between(PACE), left: Math.round(between([0, PERIOD[1]])) };
   }
-  let { x, target, pace, left } = doc.level;
+  let { x, target, pace, left, past = [] } = doc.level;
   if (--left <= 0 || Math.abs(target) > range) {
     const from = Math.max(-range, Math.min(range, target));
-    do target = between([-range, range]); while (Math.abs(target - from) < range * MIN_STEP);
+    // Запреты вместе закрывают не больше трёх четвертей размаха, поэтому место найдётся всегда
+    const near = (level, step) => Math.abs(target - level) < range * step;
+    const old  = past;
+    past = [from, ...past].slice(0, PAST_KEPT);
+    do target = between([-range, range]); while (near(from, MIN_STEP) || old.some(level => near(level, PAST_STEP)));
     pace = between(PACE);
     left = Math.round(between(PERIOD));
   }
-  return { x: x + (target - x) * pace, target, pace, left };
+  return { x: x + (target - x) * pace, target, pace, left, past };
 }
 
 module.exports = { swingOf, levelOf, nextLevel, MAX_SWING };

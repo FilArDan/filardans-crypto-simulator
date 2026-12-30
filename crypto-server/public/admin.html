@@ -372,7 +372,7 @@
       <button class="btn btn-primary btn-sm" type="button" data-open="poolDialog">Создать пул</button>
     </div>
     <table class="asset-list-table admin-table">
-      <thead><tr><th class="k-name">Пул</th><th class="k-num">Цена</th><th class="k-sum k-opt2">Запас монет</th><th class="k-sum k-opt3">Запас USC</th><th class="k-num k-opt">Вкладчиков</th><th class="k-num"></th></tr></thead>
+      <thead><tr><th class="k-name">Пул</th><th class="k-num">Цена</th><th class="k-sum k-opt2">Запас монет</th><th class="k-sum k-opt3">Запас USD</th><th class="k-num k-opt">Вкладчиков</th><th class="k-num"></th></tr></thead>
       <tbody id="ammPoolsBody"></tbody>
     </table>
     <p class="hint">Когда DEX выключен, игроки его не видят. Внесённые деньги остаются в пулах и снова доступны после включения.</p>
@@ -580,7 +580,7 @@
 <dialog id="poolDialog" class="quick-buy">
   <form class="trade-form" autocomplete="off">
     <div class="qb-head"><h2>Новый пул</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
-    <p class="hint">Пул создаётся пустым. Стартовую цену задаст первый, кто внесёт в него монеты и USC.</p>
+    <p class="hint">Пул создаётся пустым. Стартовую цену задаст первый, кто внесёт в него монеты и USD.</p>
     <label class="fld">Актив<select name="ticker" required></select></label>
     <div class="err-msg" role="alert"></div>
     <button type="submit" class="btn btn-primary trade-btn-main">Создать пул</button>

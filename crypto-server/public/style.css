@@ -109,15 +109,13 @@ button.menu-item:hover{background:var(--sf2);}
   .brand-name{display:none;}
   .brand{margin-right:0;}
 }
-/* Узкий экран: разделы уходят во вторую строку и листаются вбок */
+/* Узкий экран: меню разделов внизу, см. «ТЕЛЕФОН И ПЛАНШЕТ» */
 @media(max-width:960px){
-  .app-header-in{flex-wrap:wrap;gap:8px;padding:10px 14px 0;}
-  .top-nav{order:9;flex:1 0 100%;overflow-x:auto;scrollbar-width:none;margin:0;}
-  .top-nav .side-link{padding:8px 10px 11px;}
+  .app-header-in{gap:8px;padding:0 14px;}
   .search-wrap{flex:1;width:auto;}
   .search-key{display:none;}
   .search-results{right:auto;left:0;}
-  .app-main{padding:12px 14px 32px;}
+  .app-main{padding:12px 14px 0;}
 }
 @media(max-width:640px){#playerName{display:none;}.profile-chip{padding:4px;}}
 
@@ -202,19 +200,17 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 .avatar-lg{width:64px;height:64px;font-size:24px;}
 .avatar-fallback{display:flex;align-items:center;justify-content:center;background:var(--pri);color:var(--on-pri);font-weight:800;font-size:12px;}
 .avatar-lg.avatar-fallback{font-size:24px;}
-.profile-avatar-row{display:flex;align-items:center;gap:16px;}
+.profile-avatar-row{display:flex;align-items:center;gap:16px;margin:16px 0 12px;}
 
 /* ===== ИКОНКИ АКТИВОВ (монеты/компании) ===== */
 .asset-icon{width:22px;height:22px;border-radius:50%;object-fit:cover;flex-shrink:0;background:var(--sf2);}
 
-.ui-mode-toggle{display:flex;gap:8px;flex-wrap:wrap;}
-.ui-mode-btn{border:1px solid var(--bd);background:var(--sf2);border-radius:10px;padding:9px 16px;font-size:13px;font-weight:700;transition:background .15s,color .15s;}
-.ui-mode-btn.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
-.ui-mode-btn:hover:not(.on){background:var(--sf3);}
-
-/* ===== УПРОЩЁННЫЙ РЕЖИМ ===== */
-.simple-trade-cell{display:flex;align-items:center;gap:6px;}
-.simple-amount{width:90px;padding:6px 8px;font-size:12px;}
+/* Настройка: подпись слева, переключатель справа */
+.set-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:14px 0;border-bottom:1px solid var(--bd);font-size:14px;}
+.set-row:last-child{border-bottom:none;padding-bottom:0;}
+.set-row > div:first-child{flex:1 1 200px;}
+.set-row .hint{margin-top:3px;}
+.avatar-btn{display:inline-block;margin-bottom:14px;cursor:pointer;}
 
 /* ===== БАЛАНС ===== */
 /* Сетка карточек — в админке; у игрока баланс стоит строкой или в карточке */
@@ -590,27 +586,63 @@ tr:last-child td{border-bottom:none;}
   .responsive-table td[colspan]::before{content:none;}
 }
 
-/* Мини-формы DEX/трейдинга (селект+поле+кнопка в один ряд) — на узком экране
-   не сжимаются в кашу, а переносятся на несколько строк. */
-@media(max-width:480px){
-  .amm-mini-form .row{flex-wrap:wrap;}
-  .amm-mini-form .row > *{flex:1 1 120px;}
-  .simple-trade-cell{flex-wrap:wrap;}
+/* ===== DEX ===== */
+.dex-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start;}
+.dex-grid.hidden{display:none;}
+.dex-main{grid-area:1/1;min-width:0;}
+.dex-swap{grid-area:1/2;}
+.dex-swap .input-box{min-height:44px;}
+.dex-swap output{flex:1;min-width:0;text-align:right;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;}
+.dex-flip{align-self:center;width:34px;height:34px;margin:-14px 0;position:relative;z-index:1;border:3px solid var(--sf);border-radius:10px;background:var(--sf3);font-size:15px;line-height:1;}
+.dex-flip:hover{color:var(--pri);}
+.dex-chart{height:260px;}
+.dex-legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mu);}
+.dex-legend i{width:14px;height:3px;border-radius:2px;background:#4f98a3;}
+.dex-legend i.cex{margin-left:8px;background:#d163a7;}
+.dex-table{margin-top:12px;}
+.dex-table tr.on{background:var(--sf2);}
+:is(.dex-table,.simple-table) :is(th,td):not(.k-name){text-align:right;}
+.dex-table .k-price{width:130px;}.dex-table .k-h24{width:100px;}.dex-table .k-cap{width:140px;}.dex-table .k-mine{width:130px;}.dex-table .k-act{width:140px;}
+@media(max-width:1180px){.dex-table .k-cap{display:none;}}
+@media(max-width:900px){.dex-grid{display:flex;flex-direction:column;align-items:stretch;}}
+@media(max-width:640px){.dex-table .k-h24{display:none;}.dex-table :is(.k-mine,.pair){display:none;}.dex-table .k-price{width:108px;}.dex-table .k-act{width:116px;}.dex-table .buy-btn{padding:7px 10px;font-size:12px;}}
+
+/* ===== УПРОЩЁННЫЙ РЕЖИМ ===== */
+.simple-table .k-price{width:150px;}.simple-table .k-h24{width:110px;}.simple-table .k-mine{width:170px;}.simple-table .k-act{width:210px;}
+.held-note{display:none;}
+.buy-btn.sell:hover{background:var(--dan);border-color:var(--dan);color:#fff;}
+#simpleView .hint a{color:var(--pri);}
+@media(max-width:640px){
+  .simple-table :is(.k-h24,.k-mine,.coin-badge){display:none;}
+  .simple-table .held-note{display:block;}
+  .simple-table .k-price{width:122px;}.simple-table .k-act{width:96px;}
+  .simple-table td{padding-top:6px;padding-bottom:6px;}
+  .simple-table .k-act .buy-btn{display:block;width:100%;}
+  .simple-table .k-act .buy-btn + .buy-btn{margin-top:6px;}
 }
 
-/* ===== AMM (альтернативный рынок) ===== */
-.amm-pools-list{display:flex;flex-direction:column;gap:14px;}
-.amm-pool-card{border:1px solid var(--bd);border-radius:12px;padding:14px;background:var(--sf2);}
-.amm-pool-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:8px;}
-.amm-pool-head .tk{font-size:16px;font-weight:800;}
-.amm-pool-stats{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:12px;font-size:12px;color:var(--mu);}
-.amm-pool-stats b{color:var(--txt);font-variant-numeric:tabular-nums;}
-.amm-pool-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
-@media(max-width:700px){.amm-pool-grid{grid-template-columns:1fr;}}
-.amm-mini-form{display:flex;flex-direction:column;gap:6px;}
-.amm-mini-form .row{display:flex;gap:6px;}
-.amm-mini-form select,.amm-mini-form input{padding:7px 9px;font-size:12px;}
-.amm-mini-form button{white-space:nowrap;}
+/* ===== ТЕЛЕФОН И ПЛАНШЕТ: меню внизу, сделка выезжает снизу ===== */
+.top-nav svg,.trade-bar,.sheet-head{display:none;}
+@media(max-width:960px){
+  .top-nav{position:fixed;left:0;right:0;bottom:0;margin:0;gap:0;padding:4px 4px calc(4px + env(safe-area-inset-bottom));background:var(--sf);border-top:1px solid var(--bd);}
+  .top-nav .side-link{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;color:var(--mu);font-size:11px;letter-spacing:-.2px;}
+  .top-nav .side-link.hidden{display:none;}
+  .top-nav svg{display:block;}
+  html{scroll-padding:70px 0 140px;}
+  .app-main{padding-bottom:calc(84px + env(safe-area-inset-bottom));}
+}
+@media(max-width:860px){
+  .asset-page{padding-bottom:66px;}
+  .trade-bar{position:fixed;z-index:39;left:0;right:0;bottom:calc(57px + env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 14px;background:var(--bg);border-top:1px solid var(--bd);}
+  .trade-bar .btn{padding:13px;font-size:15px;}
+  .sheet-head{display:flex;}
+  .trade-card{position:fixed;z-index:60;left:0;right:0;bottom:0;max-height:calc(100dvh - 40px);overflow-y:auto;border-radius:18px 18px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom));transform:translateY(100%);visibility:hidden;transition:transform .22s,visibility .22s;}
+  .trade-card.open{transform:none;visibility:visible;box-shadow:0 0 0 100vmax rgba(0,0,0,.6);}
+}
+@media(max-width:640px){
+  #statsStrip #stats{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;}
+  #statsStrip #stats .stat{display:block;}
+}
 
 /* ===== КАРТА РЫНКА (treemap) — общая для админки и игрового интерфейса ===== */
 .treemap-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; font-size: 12px; color: var(--mu); }
@@ -624,5 +656,14 @@ tr:last-child td{border-bottom:none;}
   color: #fff; cursor: default; transition: filter .1s;
 }
 .treemap-tile:hover { filter: brightness(1.15); }
+.market-map{height:clamp(360px,calc(100dvh - 270px),760px);margin-top:14px;}
+.market-map .treemap-tile{text-decoration:none;cursor:pointer;}
+.market-map .treemap-tile .tt-change{font-size:max(10px,.55em);margin-top:.15em;}
+@media(max-width:960px){.market-map{height:clamp(320px,calc(100dvh - 370px),760px);}}
+.map-foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 20px;margin-top:10px;}
+.map-foot .hint{margin:0;}
+.map-scale{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums;}
+.map-scale i{width:140px;height:8px;border-radius:4px;background:linear-gradient(90deg,hsl(355 80% 42%),hsl(355 50% 26%) 49%,hsl(145 50% 26%) 51%,hsl(145 80% 42%));}
+#mapPeriod{margin-bottom:8px;flex-shrink:0;}
 .treemap-tile .tt-ticker { font-weight: 700; line-height: 1.2; }
 .treemap-tile .tt-change { font-size: 11px; opacity: .9; line-height: 1.2; }

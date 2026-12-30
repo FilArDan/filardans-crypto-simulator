@@ -2,7 +2,7 @@
 <html lang="ru" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <script src="/js/lang-en.js"></script>
   <script src="/js/i18n.js"></script>
   <title>Mothership Crypto — Биржа будущего</title>
@@ -80,11 +80,11 @@
       <span class="brand-name">Mothership Crypto</span>
     </a>
     <nav class="top-nav" id="playerSidebar">
-      <button class="side-link active" data-tab="trading">Рынок</button>
-      <button class="side-link hidden" id="ammSideLink" data-tab="amm">DEX</button>
-      <button class="side-link" data-tab="companies">Компании</button>
-      <button class="side-link" data-tab="bank">Банк</button>
-      <button class="side-link" data-tab="treemap">Карта рынка</button>
+      <button class="side-link active" data-tab="trading"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span>Рынок</span></button>
+      <button class="side-link hidden" id="ammSideLink" data-tab="amm"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4"/><path d="M20 16H5l4 4"/></svg><span>DEX</span></button>
+      <button class="side-link" data-tab="companies"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5l9-2v18"/><path d="M13 9l7 2v10"/><path d="M2 21h20"/><path d="M8 8v0M8 12v0M8 16v0"/></svg><span>Компании</span></button>
+      <button class="side-link" data-tab="bank"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-6 9 6z"/><path d="M5 9v9M10 9v9M14 9v9M19 9v9"/><path d="M3 21h18"/></svg><span>Банк</span></button>
+      <button class="side-link" data-tab="treemap"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="10" height="18" rx="1.5"/><rect x="16" y="3" width="5" height="8" rx="1.5"/><rect x="16" y="14" width="5" height="7" rx="1.5"/></svg><span>Карта рынка</span></button>
     </nav>
     <div class="search-wrap">
       <input id="assetSearch" type="search" placeholder="Поиск актива" aria-label="Поиск актива" autocomplete="off" spellcheck="false">
@@ -227,22 +227,14 @@
 
   <!-- Быстрая покупка из списка активов -->
   <dialog id="quickBuy" class="quick-buy">
-    <form id="quickBuyForm" class="compact-form">
-      <div class="qb-head">
-        <h2 id="quickBuyTitle"></h2>
-        <button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button>
-      </div>
-      <div class="muted" id="quickBuyPrice"></div>
-      <label class="fld">Сумма (USC)<input id="quickBuyUsd" type="number" step="any" min="0" placeholder="100"></label>
-      <div class="trade-presets">
-        <button type="button" class="trade-preset-btn" data-quick="100">100</button>
-        <button type="button" class="trade-preset-btn" data-quick="1000">1 000</button>
-        <button type="button" class="trade-preset-btn" data-quick="10000">10 000</button>
-        <button type="button" class="trade-preset-btn" data-quick="max">Max</button>
-      </div>
-      <div id="quickBuyHint" class="trade-hint"></div>
-      <div id="quickBuyError" class="err-msg"></div>
-      <button type="submit" class="btn btn-ok trade-btn-main" id="quickBuySubmit">Купить</button>
+    <form id="quickBuyForm" class="trade-form" novalidate>
+      <div class="qb-head"><h2 id="quickBuyTitle"></h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+      <div class="trade-row"><span>Доступно</span><b id="quickBuyAvail"></b></div>
+      <label class="input-box"><span id="quickBuyLbl"></span><input id="quickBuyUsd" type="number" step="any" min="0" placeholder="0"><span class="input-unit" id="quickBuyUnit"></span></label>
+      <div class="trade-presets" id="quickBuyPresets"></div>
+      <div class="trade-summary" id="quickBuyHint"></div>
+      <div id="quickBuyError" class="err-msg" role="alert"></div>
+      <button type="submit" class="btn trade-btn-main" id="quickBuySubmit"></button>
     </form>
   </dialog>
 
@@ -299,17 +291,17 @@
 
   <!-- TREEMAP VIEW -->
   <div id="treemapView" class="hidden section-gap">
-    <div class="card">
-      <h2>🗺️ Карта рынка</h2>
-      <div class="muted" style="font-size:12px;margin-bottom:12px">
-        Размер плитки — Market Cap актива, цвет — изменение цены за последний тик.
+    <div class="page-head">
+      <div class="market-nav" id="mapMarkets"></div>
+      <div class="seg" id="mapPeriod">
+        <button type="button" class="seg-btn" data-period="change1h">1 ч</button>
+        <button type="button" class="seg-btn on" data-period="change24h">24 ч</button>
       </div>
-      <div class="treemap-legend">
-        <span class="tm-lg-item"><span class="tm-lg-swatch" style="background:hsl(355 75% 42%)"></span> Падение</span>
-        <span class="tm-lg-item"><span class="tm-lg-swatch" style="background:hsl(220 10% 30%)"></span> Без данных</span>
-        <span class="tm-lg-item"><span class="tm-lg-swatch" style="background:hsl(145 75% 42%)"></span> Рост</span>
-      </div>
-      <div id="playerTreemapContainer" class="treemap-container"></div>
+    </div>
+    <div id="playerTreemapContainer" class="treemap-container market-map"></div>
+    <div class="map-foot">
+      <span class="hint">Чем больше плитка, тем выше капитализация. Нажмите на плитку, чтобы открыть актив.</span>
+      <span class="map-scale"><b id="mapMin"></b><i></i><b id="mapMax"></b></span>
     </div>
   </div><!-- /treemapView -->
 
@@ -485,13 +477,55 @@
 
   <!-- AMM VIEW (альтернативный/свободный рынок) -->
   <div id="ammView" class="hidden section-gap">
-    <div class="card">
-      <h2>💧 DEX — свободный рынок (AMM)</h2>
-      <div class="muted" style="font-size:12px;margin-bottom:12px">
-        Цена здесь не назначается ГМом, а определяется исключительно соотношением резервов пула конкретного актива (constant product) — она может отличаться от официальной биржевой цены. Это создаёт возможность для арбитража.
+    <div id="dexEmpty" class="empty-note hidden">Пулов пока нет.</div>
+    <div id="dexGrid" class="dex-grid">
+      <section class="card dex-swap">
+        <h2>Обмен</h2>
+        <form id="dexForm" class="trade-form" novalidate>
+          <div class="trade-row"><span>Доступно</span><b id="dexAvail">—</b></div>
+          <label class="input-box"><span>Отдаёте</span><input id="dexAmount" type="number" step="any" min="0" placeholder="0"><span class="input-unit" id="dexFrom"></span></label>
+          <button type="button" class="dex-flip" id="dexFlip" aria-label="Поменять местами" title="Поменять местами">⇅</button>
+          <div class="input-box"><span>Получаете</span><output id="dexOut">0</output><span class="input-unit" id="dexTo"></span></div>
+          <div class="trade-presets">
+            <button type="button" class="trade-preset-btn" data-pct="25">25%</button><button type="button" class="trade-preset-btn" data-pct="50">50%</button>
+            <button type="button" class="trade-preset-btn" data-pct="75">75%</button><button type="button" class="trade-preset-btn" data-pct="100">100%</button>
+          </div>
+          <div class="trade-summary" id="dexSummary"></div>
+          <div class="err-msg" id="dexError" role="alert"></div>
+          <button type="submit" class="btn btn-primary trade-btn-main" id="dexSubmit">Обменять</button>
+          <div class="trade-done" id="dexDone" role="status"></div>
+        </form>
+      </section>
+      <div class="dex-main">
+        <section class="card">
+          <div class="contract-head"><h2 id="dexChartTitle"></h2><span class="dex-legend"><i></i>DEX <i class="cex"></i>Биржа</span></div>
+          <div id="dexChart" class="dex-chart"></div>
+          <div id="dexChartNote" class="empty-note hidden">Истории цены пока нет: в этом пуле ещё не было обменов.</div>
+        </section>
+        <table class="asset-list-table dex-table">
+          <thead><tr><th class="k-name">Пул</th><th class="k-price">Цена</th><th class="k-h24">К бирже</th><th class="k-cap">Ликвидность</th><th class="k-mine">Ваша доля</th><th class="k-act"></th></tr></thead>
+          <tbody id="dexPools"></tbody>
+        </table>
+        <p class="hint">Цену на DEX задаёт не биржа, а соотношение запасов в пуле, поэтому она может отличаться от биржевой. С каждого обмена 0,3% остаётся в пуле и достаётся тем, кто внёс ликвидность.</p>
       </div>
-      <div id="ammPoolsList" class="amm-pools-list"></div>
     </div>
+    <dialog id="liqDialog" class="quick-buy">
+      <form id="liqForm" class="trade-form" novalidate>
+        <div class="qb-head"><h2 id="liqTitle"></h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
+        <div class="text-tabs" id="liqModes"><button type="button" data-mode="add">Внести</button><button type="button" data-mode="remove">Вывести</button></div>
+        <div id="liqAdd" class="trade-form">
+          <label class="input-box"><span>Сумма</span><input id="liqUsd" type="number" step="any" min="0" placeholder="0"><span class="input-unit">USC</span></label>
+          <label class="input-box" id="liqCoinField"><span>Кол-во</span><input id="liqCoin" type="number" step="any" min="0" placeholder="0"><span class="input-unit" id="liqCoinUnit"></span></label>
+        </div>
+        <div id="liqRemove" class="trade-presets">
+          <button type="button" class="trade-preset-btn" data-pct="25">25%</button><button type="button" class="trade-preset-btn" data-pct="50">50%</button>
+          <button type="button" class="trade-preset-btn" data-pct="75">75%</button><button type="button" class="trade-preset-btn" data-pct="100">100%</button>
+        </div>
+        <div class="trade-summary" id="liqSummary"></div>
+        <div class="err-msg" id="liqError" role="alert"></div>
+        <button type="submit" class="btn btn-primary trade-btn-main" id="liqSubmit"></button>
+      </form>
+    </dialog>
   </div><!-- /ammView -->
 
   <!-- ASSET VIEW -->
@@ -540,8 +574,9 @@
 
     <!-- Справа: сделка и стакан -->
     <div class="asset-side">
-      <section class="card">
+      <section class="card trade-card" id="tradeCard">
         <form id="tradeForm" class="trade-form" novalidate>
+          <div class="qb-head sheet-head"><h2 id="tradeSheetTitle"></h2><button type="button" class="qb-close" id="tradeSheetClose" aria-label="Закрыть окно">✕</button></div>
           <div class="side-switch" id="tradeSides">
             <button type="button" class="side-buy on" data-side="buy">Купить</button>
             <button type="button" class="side-sell" data-side="sell">Продать</button>
@@ -601,55 +636,57 @@
       </div>
     </section>
 
+    <!-- Телефон: кнопки над нижним меню -->
+    <div class="trade-bar" id="tradeBar">
+      <button type="button" class="btn btn-ok" data-sheet="buy">Купить</button>
+      <button type="button" class="btn btn-dan" data-sheet="sell">Продать</button>
+    </div>
+
   </div><!-- /assetView -->
 
   <!-- SIMPLE VIEW (упрощённый режим) -->
   <div id="simpleView" class="hidden section-gap">
-    <div class="card">
-      <h2>📊 Активы</h2>
-      <div class="lbl" style="margin-bottom:10px">Покупка и продажа — по текущей рыночной цене.</div>
-      <table>
-        <thead><tr><th>Актив</th><th>Цена</th><th>У меня</th><th colspan="3">Купить / Продать</th></tr></thead>
-        <tbody id="simpleAssetBody"></tbody>
-      </table>
-      <div id="simpleTradeError" class="err-msg"></div>
-    </div>
+    <table class="asset-list-table simple-table">
+      <thead><tr><th class="k-name">Актив</th><th class="k-price">Цена</th><th class="k-h24">24 ч</th><th class="k-mine">У вас</th><th class="k-act"></th></tr></thead>
+      <tbody id="simpleAssetBody"></tbody>
+    </table>
+    <p class="hint">Включён упрощённый режим: только покупка и продажа по рыночной цене. Графики и лимитные ордера есть в полном режиме, он включается в <a href="#/profile">профиле</a>.</p>
   </div><!-- /simpleView -->
 
   <!-- PROFILE VIEW -->
   <div id="profileView" class="hidden section-gap">
-    <button type="button" id="profileBackBtn" class="btn btn-secondary btn-sm" style="width:auto">← Назад</button>
-
-    <div class="card section-gap">
-      <h2>⚙️ Профиль</h2>
-      <div class="profile-avatar-row">
-        <img id="profileViewAvatar" class="avatar avatar-lg" src="" alt="" hidden>
-        <span id="profileViewAvatarFallback" class="avatar avatar-lg avatar-fallback"></span>
-        <div>
-          <label class="btn btn-secondary btn-sm" style="width:auto;cursor:pointer;display:inline-block">
-            Загрузить аватар
-            <input type="file" id="avatarInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-          </label>
-          <div id="avatarError" class="err-msg"></div>
+    <div class="bank-grid">
+      <section class="card">
+        <button type="button" id="profileBackBtn" class="back-link">← Назад</button>
+        <div class="profile-avatar-row">
+          <img id="profileViewAvatar" class="avatar avatar-lg" src="" alt="" hidden>
+          <span id="profileViewAvatarFallback" class="avatar avatar-lg avatar-fallback"></span>
+          <div>
+            <div id="profileViewName" class="asset-title"></div>
+            <div id="profileViewLogin" class="muted"></div>
+          </div>
         </div>
-      </div>
-      <form id="profileNameForm" class="compact-form section-gap">
-        <div class="fld">
-          <label class="lbl">Отображаемое имя</label>
-          <input id="displayNameInput" type="text" maxlength="32" placeholder="Как вас видят другие игроки">
+        <label class="btn btn-secondary btn-sm avatar-btn">Загрузить аватар<input type="file" id="avatarInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
+        <div id="avatarError" class="err-msg" role="alert"></div>
+        <form id="profileNameForm" class="trade-form">
+          <label class="fld">Отображаемое имя<input id="displayNameInput" type="text" maxlength="32" placeholder="Как вас видят другие игроки"></label>
+          <div id="profileNameError" class="err-msg" role="alert"></div>
+          <button type="submit" class="btn btn-primary btn-sm">Сохранить имя</button>
+          <div id="profileNameDone" class="trade-done" role="status"></div>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Настройки</h2>
+        <div class="set-row">
+          <div><b>Режим интерфейса</b><p class="hint">В упрощённом остаются список активов и две кнопки: купить и продать по рыночной цене.</p></div>
+          <div class="seg"><button type="button" class="seg-btn ui-mode-btn" data-mode="full">Полный</button><button type="button" class="seg-btn ui-mode-btn" data-mode="simple">Упрощённый</button></div>
         </div>
-        <div id="profileNameError" class="err-msg"></div>
-        <button type="submit" class="btn btn-primary btn-sm" style="width:auto">Сохранить имя</button>
-      </form>
-    </div>
-
-    <div class="card section-gap">
-      <h2>🧭 Режим интерфейса</h2>
-      <div class="lbl" style="margin-bottom:10px">Упрощённый режим — просто список активов с покупкой/продажей по рыночной цене, без лимитных ордеров, стакана и графиков.</div>
-      <div class="ui-mode-toggle">
-        <button type="button" class="ui-mode-btn" data-mode="full">Полный режим</button>
-        <button type="button" class="ui-mode-btn" data-mode="simple">Упрощённый режим</button>
-      </div>
+        <div class="set-row">
+          <b>Тема</b>
+          <div class="seg"><button type="button" class="seg-btn" data-set-theme="dark">Тёмная</button><button type="button" class="seg-btn" data-set-theme="light">Светлая</button></div>
+        </div>
+        <div class="set-row"><b>Язык</b><select class="lang-select" aria-label="Язык / Language"></select></div>
+      </section>
     </div>
   </div><!-- /profileView -->
 

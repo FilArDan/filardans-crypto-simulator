@@ -279,6 +279,8 @@ function updateTitle() {
 }
 
 window.addEventListener('hashchange', applyRoute);
+// Обычная ссылка меняет адрес сама, а экран остался бы прокрученным, как был
+document.addEventListener('click', e => { if (e.target.closest('a[href^="#/"]')) window.scrollTo(0, 0); });
 
 // ── ПРОФИЛЬ (отображаемое имя, аватарка, режим интерфейса) ───────────────────
 function initials(name) {
@@ -316,6 +318,8 @@ function renderProfileView() {
     document.getElementById('profileViewAvatarFallback'),
     myProfile.avatarUrl, myProfile.displayName
   );
+  document.getElementById('profileViewName').textContent  = myProfile.displayName;
+  document.getElementById('profileViewLogin').textContent = `Логин: ${myUsername}`;
   document.querySelectorAll('.ui-mode-btn').forEach(b =>
     b.classList.toggle('on', b.dataset.mode === myProfile.uiMode));
 }
@@ -334,6 +338,7 @@ function hideViews() {
   VIEW_IDS.forEach(id => document.getElementById(id)?.classList.add('hidden'));
   currentAsset = null;
   currentCompany = null;
+  toggleTradeSheet(false);
 }
 
 function showView(id) {
@@ -358,10 +363,9 @@ function showTab(tab, pane) {
   const simple = myProfile.uiMode === 'simple';
   showView({ bank: 'bankView', treemap: 'treemapView', amm: 'ammView', companies: 'companiesView' }[tab] || (simple ? 'simpleView' : 'homeView'));
   setActiveTab(tab);
-  if (tab === 'trading' && simple) renderSimpleAssetList();
-
+  renderSimpleAssetList();
   if (tab === 'treemap') renderPlayerTreemap();
-  if (tab === 'amm') loadAmmPools();
+  if (tab === 'amm') { renderDex(); loadDexChart(); loadAmmPools(); }
   if (tab === 'companies') { showCompaniesPane(pane); refreshCompanies(); }
   if (tab === 'bank') renderBank();
 
@@ -374,6 +378,7 @@ document.querySelectorAll('#playerSidebar .side-link').forEach(btn => {
 
 function openProfile() {
   renderProfileView();
+  document.getElementById('profileNameDone').textContent = '';
   showView('profileView');
 }
 
@@ -384,11 +389,13 @@ document.getElementById('profileBackBtn')?.addEventListener('click', () =>
 document.getElementById('profileNameForm')?.addEventListener('submit', async e => {
   e.preventDefault();
   const err = document.getElementById('profileNameError');
-  err.textContent = '';
+  const done = document.getElementById('profileNameDone');
+  err.textContent = done.textContent = '';
   const displayName = document.getElementById('displayNameInput').value.trim();
   const res = await api('POST', '/api/profile', { displayName });
   if (res.error) { err.textContent = res.error; return; }
   myProfile.displayName = res.displayName;
+  done.textContent = 'Имя сохранено';
   renderProfileChip();
   renderProfileView();
 });
@@ -416,9 +423,7 @@ document.querySelectorAll('.ui-mode-btn').forEach(btn => {
     const res = await api('POST', '/api/profile', { uiMode: mode });
     if (res.error) return;
     myProfile.uiMode = res.uiMode;
-    renderProfileView();
-    // Режим меняет только вкладку «Трейдинг» — остаёмся в том же разделе
-    navigate(tabRoute(currentTab));
+    renderProfileView(); // меняется только раздел «Рынок», из профиля не уходим
   });
 });
 
@@ -889,40 +894,64 @@ function renderOverview() {
   });
 })();
 
-// ── Быстрая покупка ──────────────────────────────────────────────────────────
-let quickCoin = null;
+// ── Быстрая сделка по рынку: покупка из списка, в упрощённом режиме и продажа ──
+// Покупаем на сумму в USC, продаём количество.
+const quick = { coin: null, side: 'buy', pct: null };
 const quickDialog = document.getElementById('quickBuy');
-const quickUsd    = document.getElementById('quickBuyUsd');
+const quickInput  = document.getElementById('quickBuyUsd');
 
-function openQuickBuy(ticker) {
-  quickCoin = ticker;
-  const price = prices[ticker] || 0;
-  document.getElementById('quickBuyTitle').textContent = `Купить ${ticker}`;
-  document.getElementById('quickBuyPrice').textContent = `Цена ${fmtRef(price, priceDecimals(price))}, у вас ${fmtRef(lastWallet?.usd || 0)}`;
-  quickUsd.value = '';
+function openQuickTrade(coin, side) {
+  Object.assign(quick, { coin, side, pct: null });
+  const buy = side === 'buy';
+  document.getElementById('quickBuyTitle').textContent = `${buy ? 'Купить' : 'Продать'} ${coin}`;
+  document.getElementById('quickBuyAvail').textContent = buy ? fmtRef(lastWallet?.usd || 0) : fmtGoods(lastWallet?.[coin] || 0, coin);
+  document.getElementById('quickBuyLbl').textContent   = buy ? 'Сумма' : 'Кол-во';
+  document.getElementById('quickBuyUnit').textContent  = buy ? 'USC' : resources[coin]?.unit || coin;
+  document.getElementById('quickBuyPresets').innerHTML = (buy ? [['100', '100'], ['1000', '1 000'], ['10000', '10 000'], ['100%', 'Max']]
+    : ['25%', '50%', '75%', '100%'].map(p => [p, p]))
+    .map(([value, text]) => `<button type="button" class="trade-preset-btn" data-quick="${value}">${text}</button>`).join('');
+  const submit = document.getElementById('quickBuySubmit');
+  submit.textContent = buy ? 'Купить' : 'Продать';
+  submit.className   = `btn trade-btn-main ${side}`;
+  quickInput.value = '';
   updateQuickHint();
   quickDialog.showModal();
-  quickUsd.focus();
 }
 
-// Сколько получится купить на введённую сумму; не больше, чем есть у биржи
+// Доля берётся от точного остатка, а не от округлённого числа в поле.
+// Купить можно не больше, чем есть у биржи.
 function quickQty() {
-  const usd = parseFloat(quickUsd.value);
-  if (!(usd > 0)) return 0;
-  return Math.min(tradeQtyForUsd(quickCoin, 'buy', usd) * TRADE_ROUNDING, marketStats[quickCoin]?.exchangeReserve ?? Infinity);
+  const { coin, side, pct } = quick, buy = side === 'buy';
+  const value = pct ? (lastWallet?.[buy ? 'usd' : coin] || 0) * (pct / 100) : parseFloat(quickInput.value);
+  if (!(value > 0)) return 0;
+  return buy ? Math.min(tradeQtyForUsd(coin, 'buy', value) * TRADE_ROUNDING, marketStats[coin]?.exchangeReserve ?? Infinity) : value;
 }
 
 function updateQuickHint() {
+  const { coin, side } = quick, qty = quickQty();
   document.getElementById('quickBuyError').textContent = '';
-  const qty = quickQty();
-  document.getElementById('quickBuyHint').textContent = qty > 0 ? `≈ ${fmtGoods(qty, quickCoin)}${impactNote(quickCoin, 'buy', qty)}` : '';
+  setHtml('quickBuyHint', qty > 0 ? tradeRowsHtml(coin, side, qty) : '');
 }
 
-quickUsd.addEventListener('input', updateQuickHint);
+// Итог рыночной сделки: сколько получите, средняя цена и сдвиг рынка
+function tradeRowsHtml(coin, side, qty) {
+  const buy = side === 'buy', usd = tradeUsdForQty(coin, side, qty);
+  const move = Math.expm1((priceImpacts[coin] || 0) * qty * (buy ? 1 : -1)) * 100;
+  return summaryHtml([
+    ['Получите', `≈ ${buy ? fmtGoods(qty, coin) : fmtRef(usd)}`],
+    ['Цена с комиссией', fmtRef(usd / qty, usd / qty < 1 ? 5 : 2)],
+    Math.abs(move) >= 0.1 && ['Сдвиг цены', `${move > 0 ? '+' : ''}${fmt(move, 1)}%`],
+  ]);
+}
+const summaryHtml = rows => rows.filter(Boolean).map(([label, value]) => `<div><span>${label}</span><b>${escapeAttr(value)}</b></div>`).join('');
+
+quickInput.addEventListener('input', () => { quick.pct = null; updateQuickHint(); });
 quickDialog.addEventListener('click', e => {
   const preset = e.target.closest('[data-quick]')?.dataset.quick;
   if (!preset) return;
-  quickUsd.value = preset === 'max' ? Math.floor((lastWallet?.usd || 0) * 100) / 100 : preset;
+  quick.pct = preset.endsWith('%') ? parseFloat(preset) : null;
+  const have = lastWallet?.[quick.side === 'buy' ? 'usd' : quick.coin] || 0;
+  quickInput.value = !quick.pct ? preset : quick.side === 'buy' ? Math.floor(have * quick.pct) / 100 : Number((have * (quick.pct / 100)).toPrecision(8));
   updateQuickHint();
 });
 document.getElementById('quickBuyForm').addEventListener('submit', async e => {
@@ -931,12 +960,14 @@ document.getElementById('quickBuyForm').addEventListener('submit', async e => {
   const btn = document.getElementById('quickBuySubmit');
   const amount = quickQty();
   err.textContent = '';
-  if (!(amount > 0)) { err.textContent = 'Укажи сумму'; return; }
-  btn.disabled = true; // двойное нажатие не должно купить дважды
+  if (!(amount > 0)) { err.textContent = quick.pct ? 'Недостаточно средств' : 'Укажи сумму'; return; }
+  btn.disabled = true; // двойное нажатие не должно провести две сделки
   try {
-    const res = await api('POST', '/api/trade', { coin: quickCoin, amount, action: 'buy' });
+    const res = await api('POST', '/api/trade', { coin: quick.coin, amount, action: quick.side });
     if (res.error) { err.textContent = res.error; return; }
+    if (res.wallet) lastWallet = res.wallet;
     quickDialog.close();
+    if (isShown('simpleView')) renderSimpleAssetList();
     refreshAfterAction();
   } catch (_) {
     err.textContent = 'Нет связи с сервером';
@@ -997,53 +1028,61 @@ function squarifyPlayer(items, x, y, w, h) {
   return out;
 }
 
+// Цвет плитки: сильнее изменение — ярче; за час край шкалы ближе, чем за сутки
+const map = { market: 'TOKENS', period: 'change24h' };
+const MAP_LIMIT = { change1h: 3, change24h: 10 };
 function treemapColorPlayer(change) {
   if (change == null || !isFinite(change)) return 'hsl(220 10% 30%)';
-  const clamped = Math.max(-10, Math.min(10, change));
-  const t = Math.abs(clamped) / 10;
-  const hue = clamped >= 0 ? 145 : 355;
-  const sat = 50 + t * 30;
-  const light = 26 + t * 16;
-  return `hsl(${hue} ${sat}% ${light}%)`;
+  const t = Math.min(1, Math.abs(change) / MAP_LIMIT[map.period]);
+  return `hsl(${change >= 0 ? 145 : 355} ${50 + t * 30}% ${26 + t * 16}%)`;
 }
 
 function renderPlayerTreemap() {
-  const container = document.getElementById('playerTreemapContainer');
-  if (!container) return;
-  const w = container.clientWidth;
-  const h = container.clientHeight;
-  if (w <= 0 || h <= 0) return;
+  if (!isShown('treemapView')) return;
+  const markets = computeMarkets().filter(m => ['TOKENS', 'STOCKS', 'RESOURCES'].includes(m.id));
+  if (!markets.some(m => m.id === map.market)) map.market = 'TOKENS';
+  setHtml('mapMarkets', markets.map(m =>
+    `<button type="button" class="market-tab${m.id === map.market ? ' on' : ''}" data-market="${m.id}">${m.name}</button>`).join(''));
+  document.getElementById('mapMin').textContent = `−${MAP_LIMIT[map.period]}%`;
+  document.getElementById('mapMax').textContent = `+${MAP_LIMIT[map.period]}%`;
 
-  const items = Object.entries(marketStats)
-    .map(([ticker, s]) => ({ ticker, value: s.marketCap || 0, change: s.change1 }))
+  const box = document.getElementById('playerTreemapContainer');
+  const w = box.clientWidth, h = box.clientHeight;
+  const items = markets.find(m => m.id === map.market).assets
+    .map(({ ticker }) => ({ ticker, value: marketStats[ticker]?.marketCap || 0, change: marketStats[ticker]?.[map.period] }))
     .filter(i => i.value > 0)
     .sort((a, b) => b.value - a.value);
+  if (!items.length) { setHtml('playerTreemapContainer', '<div class="empty-note">На этом рынке пока нет активов</div>'); return; }
 
-  if (!items.length) {
-    container.innerHTML = '<div class="muted" style="padding:20px;text-align:center">Нет активов с рыночной капитализацией</div>';
-    return;
-  }
-
-  const total = items.reduce((s, i) => s + i.value, 0);
-  const scale = (w * h) / total;
-  const withArea = items.map(i => ({ ...i, area: i.value * scale }));
-  const tiles = squarifyPlayer(withArea, 0, 0, w, h);
-
-  container.innerHTML = tiles.map(t => {
-    const changeTxt = t.change == null ? '' : `${t.change > 0 ? '▲' : t.change < 0 ? '▼' : ''} ${fmt(Math.abs(t.change), 2)}%`;
-    const showLabel = t.w > 46 && t.h > 28;
-    const title = `${t.ticker} — Market Cap: ${fmtRef(t.value, 0)}${t.change != null ? `, Δ1: ${fmt(t.change, 2)}%` : ''}`;
-    return `<div class="treemap-tile" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;background:${treemapColorPlayer(t.change)}" title="${title}">
-      ${showLabel ? `<span class="tt-ticker">${t.ticker}</span><span class="tt-change">${changeTxt}</span>` : ''}
-    </div>`;
-  }).join('');
+  // Корень, а не сама капитализация: иначе рядом с BTC мелкие активы не видны
+  items.forEach(i => { i.area = Math.sqrt(i.value); });
+  const scale = (w * h) / items.reduce((sum, i) => sum + i.area, 0);
+  setHtml('playerTreemapContainer', squarifyPlayer(items.map(i => ({ ...i, area: i.area * scale })), 0, 0, w, h).map(t => {
+    const pct  = t.change == null ? '' : `${t.change > 0 ? '+' : ''}${fmt(t.change, 2)}%`;
+    const size = Math.max(11, Math.min(34, Math.sqrt(t.w * t.h) / 7));
+    const line = t.h > size * 2.4 && t.w > size * 2.6;
+    return `<a class="treemap-tile" href="${escapeAttr(assetRoute(t.ticker))}" style="left:${t.x.toFixed(1)}px;top:${t.y.toFixed(1)}px;width:${t.w.toFixed(1)}px;height:${t.h.toFixed(1)}px;font-size:${size.toFixed(0)}px;background:${treemapColorPlayer(t.change)}" title="${t.ticker}: ${fmtRef(t.value, 0)}${pct && `, ${pct}`}">${
+      t.w > size * 2.2 && t.h > size * 1.2 ? `<span class="tt-ticker">${t.ticker}</span>` : ''}${
+      line ? `<span class="tt-change">${pct}</span>` : ''}${
+      line && t.h > size * 5 && t.w > size * 5 ? `<span class="tt-change">${fmtRef(prices[t.ticker] || 0, priceDecimals(prices[t.ticker] || 0))}</span>` : ''}</a>`;
+  }).join(''));
 }
+document.getElementById('mapMarkets').addEventListener('click', e => {
+  const id = e.target.closest('[data-market]')?.dataset.market;
+  if (id) { map.market = id; renderPlayerTreemap(); }
+});
+document.getElementById('mapPeriod').addEventListener('click', e => {
+  const btn = e.target.closest('[data-period]');
+  if (!btn) return;
+  map.period = btn.dataset.period;
+  document.querySelectorAll('#mapPeriod button').forEach(b => b.classList.toggle('on', b === btn));
+  renderPlayerTreemap();
+});
 
+let mapResizeTimer;
 window.addEventListener('resize', () => {
-  clearTimeout(window.__playerTreemapResizeTimer);
-  window.__playerTreemapResizeTimer = setTimeout(() => {
-    if (currentTab === 'treemap') renderPlayerTreemap();
-  }, 200);
+  clearTimeout(mapResizeTimer);
+  mapResizeTimer = setTimeout(renderPlayerTreemap, 200);
 });
 
 // ── AMM (альтернативный/свободный рынок) ────────────────────────────────────
@@ -1057,324 +1096,243 @@ async function loadAmmPools() {
   ammPools   = res.pools || [];
   document.getElementById('ammSideLink')?.classList.toggle('hidden', !ammEnabled);
   if (!ammEnabled && routerReady && parseRoute(location.hash)?.tab === 'amm') { redirect(tabRoute('trading')); return; }
-  if (currentTab === 'amm') renderAmmPools();
+  renderDex();
 }
 
-// Тикеры, у которых сейчас открыт мини-чарт — переживает перерисовку списка
-// (renderAmmPools вызывается заново после каждого свопа/операции с
-// ликвидностью и по сокет-событиям), иначе открытый график схлопывался бы
-// сам собой при любом обновлении данных.
-const ammChartOpen = new Set();
+const dex = { coin: null, side: 'buy', pct: null }; // что меняем; одна из сторон всегда USC
+const dexInput = document.getElementById('dexAmount');
+const poolReady = p => p?.reserveCoin > 0 && p.reserveUsd > 0;
+const dexPool   = () => ammPools.find(p => p.ticker === dex.coin);
+const inUnit    = coin => resources[coin]?.unit || coin;
 
-function renderAmmPools() {
-  const list = document.getElementById('ammPoolsList');
-  if (!list) return;
-  if (!ammPools.length) {
-    list.innerHTML = '<div class="muted" style="padding:16px;text-align:center">Пулов пока нет — ГМ ещё не создал ни одного</div>';
-    return;
-  }
-  list.innerHTML = ammPools.map(p => {
-    const empty = p.totalShares <= 0;
-    const dec = p.price < 1 ? 4 : 2;
-    return `<div class="amm-pool-card" data-ticker="${p.ticker}">
-      <div class="amm-pool-head">
-        <span class="tk">${p.ticker}</span>
-        <span>${empty ? '<span class="muted">пул пуст — станьте первым поставщиком ликвидности</span>' : `Цена в пуле: <b>${fmtRef(p.price, dec)}</b>`}</span>
-        <button type="button" class="btn btn-secondary btn-sm amm-chart-btn">📈 График</button>
-      </div>
-      <div class="amm-chart-container hidden" style="height:220px;margin:6px 0 10px"></div>
-      <div class="amm-pool-stats">
-        <span>Резерв: <b>${fmt(p.reserveCoin, 4)} ${p.ticker}</b> / <b>${fmtRef(p.reserveUsd, 2)}</b></span>
-        <span>Моя доля: <b>${fmt(p.myPct, 2)}%</b> (${fmt(p.myShares, 4)} LP)</span>
-      </div>
-      <div class="amm-pool-grid">
-        <div class="amm-mini-form">
-          <div class="lbl amm-swap-label">Сколько потратить (USC)</div>
-          <div class="row">
-            <select class="amm-swap-action">
-              <option value="buy">Купить</option>
-              <option value="sell">Продать</option>
-            </select>
-            <input type="number" step="any" min="0" class="amm-swap-amount" placeholder="Сумма">
-            <button type="button" class="btn btn-primary btn-sm amm-swap-btn">OK</button>
-          </div>
-          <div class="amm-swap-preview muted" style="font-size:11px;min-height:14px"></div>
-          <div class="err-msg amm-swap-error"></div>
-        </div>
-        <div class="amm-mini-form">
-          <div class="lbl">Ликвидность</div>
-          <div class="row">
-            <input type="number" step="any" min="0" class="amm-liq-usd" placeholder="Сумма USC">
-            ${empty ? `<input type="number" step="any" min="0" class="amm-liq-coin" placeholder="Кол-во ${p.ticker}">` : ''}
-            <button type="button" class="btn btn-secondary btn-sm amm-liq-add-btn">Внести</button>
-          </div>
-          <div class="row">
-            <input type="number" step="any" min="0" max="100" class="amm-liq-pct" placeholder="% моей доли на вывод" ${p.myShares > 0 ? '' : 'disabled'}>
-            <button type="button" class="btn btn-secondary btn-sm amm-liq-remove-btn" ${p.myShares > 0 ? '' : 'disabled'}>Вывести</button>
-            <button type="button" class="btn btn-secondary btn-sm amm-liq-remove-all-btn" ${p.myShares > 0 ? '' : 'disabled'}>Всё</button>
-          </div>
-          <div class="err-msg amm-liq-error"></div>
-        </div>
-      </div>
-    </div>`;
-  }).join('');
+// Формула обмена та же, что в game/amm.js#swapOut; сервер всё равно считает сам
+const AMM_FEE = 0.003;
+function swapOut(reserveIn, reserveOut, amount) {
+  const taxed = amount * (1 - AMM_FEE);
+  return (taxed * reserveOut) / (reserveIn + taxed);
+}
 
-  // Графики, которые были открыты до перерисовки — перерисовываем заново
-  // (сама разметка/инстанс lightweight-charts были уничтожены innerHTML-ом выше)
-  ammChartOpen.forEach(ticker => {
-    if (ammPools.some(p => p.ticker === ticker)) loadAmmChart(ticker);
-    else ammChartOpen.delete(ticker); // пул удалили — нечего показывать
+const dexBalance = () => lastWallet?.[dex.side === 'buy' ? 'usd' : dex.coin] || 0;
+function dexPlan() {
+  const p = dexPool(), buy = dex.side === 'buy';
+  const amount = dex.pct ? dexBalance() * (dex.pct / 100) : parseFloat(dexInput.value);
+  if (!poolReady(p) || !(amount > 0)) return null;
+  const out   = buy ? swapOut(p.reserveUsd, p.reserveCoin, amount) : swapOut(p.reserveCoin, p.reserveUsd, amount);
+  const after = buy ? (p.reserveUsd + amount) / (p.reserveCoin - out) : (p.reserveUsd - out) / (p.reserveCoin + amount);
+  return { amount, out, price: buy ? amount / out : out / amount, move: (after / p.price - 1) * 100,
+    exchange: buy ? tradeUsdForQty(dex.coin, 'buy', out) : tradeUsdForQty(dex.coin, 'sell', amount) };
+}
+
+function renderDex() {
+  if (!isShown('ammView')) return;
+  document.getElementById('dexEmpty').classList.toggle('hidden', ammPools.length > 0);
+  document.getElementById('dexGrid').classList.toggle('hidden', !ammPools.length);
+  if (!ammPools.length) return;
+  if (!dexPool()) selectDexPool((ammPools.find(poolReady) || ammPools[0]).ticker);
+  setHtml('dexPools', [...ammPools].sort((a, b) => b.reserveUsd - a.reserveUsd).map(p => {
+    const ready = poolReady(p), diff = ready && prices[p.ticker] > 0 ? (p.price / prices[p.ticker] - 1) * 100 : null;
+    return `<tr class="asset-row${p.ticker === dex.coin ? ' on' : ''}" data-pool="${p.ticker}">
+      <td class="k-name"><div class="coin-cell">${iconHtml(p.ticker)}<div class="coin-text"><b>${p.ticker}<span class="pair"> / USC</span></b><span class="coin-name">${escapeAttr(resources[p.ticker]?.name || marketStats[p.ticker]?.name || '')}</span></div></div></td>
+      <td class="k-price">${ready ? `<b>${fmtRef(p.price, priceDecimals(p.price))}</b>` : '<span class="muted">пул пуст</span>'}</td>
+      <td class="k-h24">${pctHtml(diff)}</td>
+      <td class="k-cap">${fmtCompactRef(p.reserveUsd * 2)}</td>
+      <td class="k-mine">${p.myShares > 0 ? `<b>${fmt(p.myPct, 2)}%</b><div class="cell-note">${fmtCompactRef(p.reserveUsd * 2 * p.myPct / 100)}</div>` : '<span class="muted">—</span>'}</td>
+      <td class="k-act"><button type="button" class="buy-btn" data-liq>Ликвидность</button></td>
+    </tr>`;
+  }).join(''));
+  renderDexForm();
+}
+
+function renderDexForm() {
+  const { coin, side, pct } = dex, buy = side === 'buy', plan = dexPlan(), ready = poolReady(dexPool());
+  const have = dexBalance();
+  document.getElementById('dexAvail').textContent = buy ? fmtRef(have) : fmtGoods(have, coin);
+  document.getElementById('dexFrom').textContent  = buy ? 'USC' : inUnit(coin);
+  document.getElementById('dexTo').textContent    = buy ? inUnit(coin) : 'USC';
+  document.querySelectorAll('#dexForm [data-pct]').forEach(b => b.classList.toggle('on', Number(b.dataset.pct) === pct));
+  if (pct) dexInput.value = buy ? Math.floor(have * pct) / 100 : Number((have * (pct / 100)).toPrecision(8));
+  document.getElementById('dexOut').textContent = !plan ? '0' : buy ? fmtAmount(plan.out) : fmt(plan.out, 2);
+  setHtml('dexSummary', !ready ? '<div class="note">В этом пуле пока нет ликвидности. Внесите её первым, и обмен заработает.</div>' : !plan ? '' : summaryHtml([
+    ['Курс', `1 ${inUnit(coin)} = ${fmtRef(plan.price, priceDecimals(plan.price))}`],
+    [buy ? 'На бирже это стоит' : 'На бирже дадут', `≈ ${fmtRef(plan.exchange)}`],
+    Math.abs(plan.move) >= 0.1 && ['Сдвиг цены в пуле', `${plan.move > 0 ? '+' : ''}${fmt(plan.move, 1)}%`],
+  ]));
+  document.getElementById('dexSubmit').disabled = !ready;
+}
+
+function selectDexPool(ticker) {
+  Object.assign(dex, { coin: ticker, pct: null });
+  dexInput.value = '';
+  document.getElementById('dexError').textContent = document.getElementById('dexDone').textContent = '';
+  document.getElementById('dexChartTitle').textContent = `${ticker} / USC`;
+  loadDexChart();
+}
+
+document.getElementById('dexPools').addEventListener('click', e => {
+  const ticker = e.target.closest('[data-pool]')?.dataset.pool;
+  if (!ticker) return;
+  if (e.target.closest('[data-liq]')) { openLiquidity(ticker); return; }
+  selectDexPool(ticker);
+  renderDex();
+});
+document.getElementById('dexForm').addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if (!btn || btn.type === 'submit') return;
+  if (btn.id === 'dexFlip') { dex.side = dex.side === 'buy' ? 'sell' : 'buy'; dex.pct = null; dexInput.value = ''; }
+  else dex.pct = Number(btn.dataset.pct);
+  document.getElementById('dexError').textContent = document.getElementById('dexDone').textContent = '';
+  renderDexForm();
+});
+dexInput.addEventListener('input', () => {
+  dex.pct = null;
+  document.getElementById('dexError').textContent = document.getElementById('dexDone').textContent = '';
+  renderDexForm();
+});
+document.getElementById('dexForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = document.getElementById('dexError'), btn = document.getElementById('dexSubmit');
+  const plan = dexPlan(), { coin, side } = dex;
+  err.textContent = document.getElementById('dexDone').textContent = '';
+  if (!plan) { err.textContent = dex.pct ? 'Недостаточно средств' : 'Укажи сумму'; return; }
+  btn.disabled = true;
+  try {
+    const res = await api('POST', '/api/amm/swap', { ticker: coin, action: side, amount: plan.amount });
+    if (res.error) { err.textContent = res.error; return; }
+    dex.pct = null;
+    dexInput.value = '';
+    document.getElementById('dexDone').textContent = `Получено: ${side === 'buy' ? fmtGoods(res.received, coin) : fmtRef(res.received)}`;
+    await afterDexAction(res);
+  } catch (_) { err.textContent = 'Нет связи с сервером'; } finally { btn.disabled = false; renderDexForm(); }
+});
+
+// Пулы и кошелёк приходят по сокету; сами спрашиваем, только если он отвалился
+async function afterDexAction(res) {
+  if (res.wallet) lastWallet = res.wallet;
+  await Promise.all([refreshAfterAction(), !socket.connected && loadAmmPools()]);
+}
+
+// ── Ликвидность: внести или вывести ──
+const liq = { coin: null, mode: 'add', pct: 100 };
+const liqDialog = document.getElementById('liqDialog');
+const liqPool   = () => ammPools.find(p => p.ticker === liq.coin);
+
+function openLiquidity(coin) {
+  Object.assign(liq, { coin, mode: 'add', pct: 100 });
+  document.getElementById('liqTitle').textContent = `Ликвидность ${coin} / USC`;
+  document.getElementById('liqCoinUnit').textContent = inUnit(coin);
+  document.getElementById('liqUsd').value = document.getElementById('liqCoin').value = '';
+  document.getElementById('liqError').textContent = '';
+  renderLiquidity();
+  liqDialog.showModal();
+}
+
+function renderLiquidity() {
+  const p = liqPool(), add = liq.mode === 'add', ready = poolReady(p);
+  if (!p) { liqDialog.close(); return; } // пул удалили
+  document.querySelectorAll('#liqModes [data-mode]').forEach(b => {
+    b.classList.toggle('on', b.dataset.mode === liq.mode);
+    b.disabled = b.dataset.mode === 'remove' && !(p.myShares > 0);
   });
+  document.getElementById('liqAdd').classList.toggle('hidden', !add);
+  document.getElementById('liqRemove').classList.toggle('hidden', add);
+  document.getElementById('liqCoinField').classList.toggle('hidden', ready); // дальше количество задаёт курс пула
+  document.querySelectorAll('#liqRemove [data-pct]').forEach(b => b.classList.toggle('on', Number(b.dataset.pct) === liq.pct));
+  document.getElementById('liqSubmit').textContent = add ? 'Внести' : 'Вывести';
+  const usd = parseFloat(document.getElementById('liqUsd').value) || 0;
+  const part = p.myPct / 100 * liq.pct / 100;
+  setHtml('liqSummary', add ? summaryHtml([
+    ready && usd > 0 && ['Вместе с ними уйдёт', `≈ ${fmtGoods(usd / p.price, liq.coin)}`],
+    ['У вас есть', `${fmtRef(lastWallet?.usd || 0)}, ${fmtGoods(lastWallet?.[liq.coin] || 0, liq.coin)}`],
+  ]) + (ready ? '' : '<div class="note">Пул пуст: ваши сумма и количество зададут начальную цену.</div>') : summaryHtml([
+    ['Получите', `≈ ${fmtRef(p.reserveUsd * part)}`],
+    ['И ещё', `≈ ${fmtGoods(p.reserveCoin * part, liq.coin)}`],
+  ]));
 }
+document.getElementById('liqForm').addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if (btn?.dataset.mode) liq.mode = btn.dataset.mode;
+  else if (btn?.dataset.pct) liq.pct = Number(btn.dataset.pct);
+  else return;
+  document.getElementById('liqError').textContent = '';
+  renderLiquidity();
+});
+document.getElementById('liqForm').addEventListener('input', renderLiquidity);
+document.getElementById('liqForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = document.getElementById('liqError'), btn = document.getElementById('liqSubmit');
+  const add = liq.mode === 'add', usdAmt = parseFloat(document.getElementById('liqUsd').value);
+  err.textContent = '';
+  if (add && !(usdAmt > 0)) { err.textContent = 'Укажи сумму'; return; }
+  btn.disabled = true;
+  try {
+    const res = add
+      ? await api('POST', '/api/amm/liquidity/add', { ticker: liq.coin, usdAmt, coinAmt: parseFloat(document.getElementById('liqCoin').value) })
+      : await api('POST', '/api/amm/liquidity/remove', { ticker: liq.coin, shares: liqPool().myShares * (liq.pct / 100) });
+    if (res.error) { err.textContent = res.error; return; }
+    liqDialog.close();
+    await afterDexAction(res);
+  } catch (_) { err.textContent = 'Нет связи с сервером'; } finally { btn.disabled = false; }
+});
 
-// Дедуп по секунде (lightweight-charts не принимает две точки с одинаковым
-// time в одной серии) — оставляем последнюю цену в рамках той же секунды.
+// ── График пула рядом с биржевой ценой ──
+// Библиотека не принимает две точки с одной секундой — берём последнюю
 function toLwcPoints(points) {
-  const map = new Map();
-  (points || []).forEach(p => map.set(Math.floor(p.ts / 1000), p.price));
-  return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time, value }));
+  const bySecond = new Map();
+  (points || []).forEach(p => bySecond.set(Math.floor(p.ts / 1000), p.price));
+  return [...bySecond.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time, value }));
 }
 
-async function loadAmmChart(ticker) {
-  const card = document.querySelector(`.amm-pool-card[data-ticker="${ticker}"]`);
-  const container = card && card.querySelector('.amm-chart-container');
-  if (!container) return;
-  container.classList.remove('hidden');
-  container.innerHTML = '<div class="muted" style="padding:10px">Загрузка...</div>';
-
+let dexChart = null; // { chart, amm, cex }
+function dropDexChart() {
+  dexChart?.chart.remove();
+  dexChart = null;
+}
+async function loadDexChart() {
+  const ticker = dex.coin;
+  if (!ticker || typeof LightweightCharts === 'undefined') return;
   const [ammHist, cexHist] = await Promise.all([
     api('GET', `/api/amm/price-history?ticker=${encodeURIComponent(ticker)}&limit=500`),
     api('GET', `/api/price-history?coin=${encodeURIComponent(ticker)}&limit=500`),
-  ]);
-
-  if (!ammChartOpen.has(ticker)) return; // успели закрыть, пока грузились данные
-  if (!Array.isArray(ammHist) || !ammHist.length) {
-    container.innerHTML = '<div class="muted" style="padding:10px;text-align:center">Пока нет истории цены — не было ни одного свопа</div>';
-    return;
-  }
-
-  container.innerHTML = '';
-  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  const gc = dark ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.07)';
-  const tc = dark ? '#797876' : '#9a9790';
-
-  const chart = LightweightCharts.createChart(container, {
-    height: 220,
-    layout: { background: { type: 'solid', color: 'transparent' }, textColor: tc },
-    grid: { vertLines: { color: gc }, horzLines: { color: gc } },
-    rightPriceScale: { borderColor: gc },
-    timeScale: { borderColor: gc, timeVisible: true, secondsVisible: false },
-    crosshair: { mode: LightweightCharts.CrosshairMode.Normal, horzLine: { labelVisible: true } },
-    autoSize: true,
-  });
-
-  const ammSeries = chart.addSeries(LightweightCharts.LineSeries, {
-    color: '#4f98a3', lineWidth: 2, priceLineVisible: false, title: 'AMM',
-  });
-  ammSeries.setData(toLwcPoints(ammHist));
-
-  if (Array.isArray(cexHist) && cexHist.length) {
-    const cexSeries = chart.addSeries(LightweightCharts.LineSeries, {
-      color: '#d163a7', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, title: tr('CEX (официальная биржа)'),
+  ]).catch(() => []);
+  if (ticker !== dex.coin || !Array.isArray(ammHist) || !isShown('ammView')) return; // уже выбрали другой пул
+  document.getElementById('dexChartNote').classList.toggle('hidden', ammHist.length > 0);
+  document.getElementById('dexChart').classList.toggle('hidden', !ammHist.length);
+  if (!ammHist.length) return;
+  if (!dexChart) {
+    const css = getComputedStyle(document.documentElement), line = css.getPropertyValue('--bd').trim();
+    const chart = LightweightCharts.createChart(document.getElementById('dexChart'), {
+      autoSize: true,
+      layout: { background: { type: 'solid', color: 'transparent' }, textColor: css.getPropertyValue('--mu').trim() },
+      grid: { vertLines: { color: line }, horzLines: { color: line } },
+      rightPriceScale: { borderColor: line },
+      timeScale: { borderColor: line, timeVisible: true, secondsVisible: false },
     });
-    cexSeries.setData(toLwcPoints(cexHist));
+    const add = (color, lineWidth) => chart.addSeries(LightweightCharts.LineSeries, { color, lineWidth, priceLineVisible: false });
+    dexChart = { chart, cex: add('#d163a7', 1), amm: add('#4f98a3', 2) };
   }
-
-  chart.timeScale().fitContent();
+  dexChart.amm.setData(toLwcPoints(ammHist));
+  dexChart.cex.setData(toLwcPoints(Array.isArray(cexHist) ? cexHist : []));
+  dexChart.chart.timeScale().fitContent();
 }
 
-// Клиентский предпросмотр свопа — та же формула (constant product с
-// комиссией 0.3%), что и на сервере в game/amm.js#swapOut. Не заменяет
-// серверный расчёт (сервер всё равно пересчитывает сам и не доверяет
-// клиенту), только чтобы игрок видел ожидаемый результат ДО подтверждения.
-const AMM_FEE_PREVIEW = 0.003;
-function ammSwapOutPreview(reserveIn, reserveOut, amountIn) {
-  const amountInWithFee = amountIn * (1 - AMM_FEE_PREVIEW);
-  return (amountInWithFee * reserveOut) / (reserveIn + amountInWithFee);
-}
-
-function updateAmmSwapUi(card, ticker) {
-  const pool = ammPools.find(p => p.ticker === ticker);
-  const action = card.querySelector('.amm-swap-action').value;
-  const labelEl = card.querySelector('.amm-swap-label');
-  const previewEl = card.querySelector('.amm-swap-preview');
-  const amountInput = card.querySelector('.amm-swap-amount');
-  if (labelEl) labelEl.textContent = action === 'buy' ? 'Сколько потратить (USC)' : `Сколько продать (${ticker})`;
-  if (amountInput) amountInput.placeholder = action === 'buy' ? 'Сумма в USC' : `Количество ${ticker}`;
-  if (!previewEl) return;
-
-  const amount = parseFloat(amountInput?.value);
-  if (!pool || !(pool.reserveCoin > 0) || !(pool.reserveUsd > 0) || !Number.isFinite(amount) || amount <= 0) {
-    previewEl.textContent = '';
-    return;
-  }
-  if (action === 'buy') {
-    const coinOut = ammSwapOutPreview(pool.reserveUsd, pool.reserveCoin, amount);
-    const avgPrice = amount / coinOut;
-    const impact = (avgPrice / pool.price - 1) * 100;
-    previewEl.textContent = `≈ ${fmt(coinOut, 6)} ${ticker} (курс ≈ ${fmtRef(avgPrice, 2)}${impact > 0.5 ? `, цена сдвинется на ~${fmt(impact, 1)}%` : ''})`;
-  } else {
-    const usdOut = ammSwapOutPreview(pool.reserveCoin, pool.reserveUsd, amount);
-    const avgPrice = usdOut / amount;
-    const impact = (1 - avgPrice / pool.price) * 100;
-    previewEl.textContent = `≈ ${fmtRef(usdOut, 2)} (курс ≈ ${fmtRef(avgPrice, 2)}${impact > 0.5 ? `, цена сдвинется на ~${fmt(impact, 1)}%` : ''})`;
-  }
-}
-
-document.getElementById('ammPoolsList')?.addEventListener('input', e => {
-  if (!e.target.classList.contains('amm-swap-amount')) return;
-  const card = e.target.closest('.amm-pool-card');
-  updateAmmSwapUi(card, card.dataset.ticker);
-});
-
-document.getElementById('ammPoolsList')?.addEventListener('change', e => {
-  if (!e.target.classList.contains('amm-swap-action')) return;
-  const card = e.target.closest('.amm-pool-card');
-  updateAmmSwapUi(card, card.dataset.ticker);
-});
-
-document.getElementById('ammPoolsList')?.addEventListener('click', async e => {
-  const chartBtn      = e.target.closest('.amm-chart-btn');
-  const swapBtn       = e.target.closest('.amm-swap-btn');
-  const addBtn        = e.target.closest('.amm-liq-add-btn');
-  const removeBtn     = e.target.closest('.amm-liq-remove-btn');
-  const removeAllBtn  = e.target.closest('.amm-liq-remove-all-btn');
-  if (!chartBtn && !swapBtn && !addBtn && !removeBtn && !removeAllBtn) return;
-
-  const card   = e.target.closest('.amm-pool-card');
-  const ticker = card.dataset.ticker;
-
-  if (chartBtn) {
-    const container = card.querySelector('.amm-chart-container');
-    if (ammChartOpen.has(ticker)) {
-      ammChartOpen.delete(ticker);
-      container.classList.add('hidden');
-      container.innerHTML = '';
-    } else {
-      ammChartOpen.add(ticker);
-      loadAmmChart(ticker);
-    }
-    return;
-  }
-
-  if (swapBtn) {
-    const errEl = card.querySelector('.amm-swap-error');
-    errEl.textContent = '';
-    const action = card.querySelector('.amm-swap-action').value;
-    const amount = parseFloat(card.querySelector('.amm-swap-amount').value);
-    if (!Number.isFinite(amount) || amount <= 0) { errEl.textContent = 'Введите количество'; return; }
-    swapBtn.disabled = true;
-    const res = await api('POST', '/api/amm/swap', { ticker, action, amount });
-    swapBtn.disabled = false;
-    if (res.error) { errEl.textContent = res.error; return; }
-    await loadAmmPools();
-    loadState();
-    return;
-  }
-
-  if (addBtn) {
-    const errEl = card.querySelector('.amm-liq-error');
-    errEl.textContent = '';
-    const usdAmt = parseFloat(card.querySelector('.amm-liq-usd').value);
-    const coinInput = card.querySelector('.amm-liq-coin');
-    const coinAmt = coinInput ? parseFloat(coinInput.value) : undefined;
-    if (!Number.isFinite(usdAmt) || usdAmt <= 0) { errEl.textContent = 'Введите сумму USC'; return; }
-    addBtn.disabled = true;
-    const res = await api('POST', '/api/amm/liquidity/add', { ticker, usdAmt, coinAmt });
-    addBtn.disabled = false;
-    if (res.error) { errEl.textContent = res.error; return; }
-    await loadAmmPools();
-    loadState();
-    return;
-  }
-
-  // removeBtn || removeAllBtn — вывод по проценту от своей доли (не по
-  // сырым LP-долям, которые сами по себе ничего не говорят без сравнения
-  // с totalShares пула)
-  const errEl = card.querySelector('.amm-liq-error');
-  errEl.textContent = '';
-  const pool = ammPools.find(p => p.ticker === ticker);
-  const myShares = pool ? pool.myShares : 0;
-  let shares;
-  if (removeAllBtn) {
-    shares = myShares;
-  } else {
-    const pct = parseFloat(card.querySelector('.amm-liq-pct').value);
-    if (!Number.isFinite(pct) || pct <= 0 || pct > 100) { errEl.textContent = 'Введите % от 0 до 100'; return; }
-    shares = myShares * (pct / 100);
-  }
-  if (!Number.isFinite(shares) || shares <= 0) { errEl.textContent = 'Нечего выводить'; return; }
-  const btn = removeBtn || removeAllBtn;
-  btn.disabled = true;
-  const res = await api('POST', '/api/amm/liquidity/remove', { ticker, shares });
-  btn.disabled = false;
-  if (res.error) { errEl.textContent = res.error; return; }
-  await loadAmmPools();
-  loadState();
-});
-
-// ── УПРОЩЁННЫЙ РЕЖИМ: плоский список активов, покупка/продажа по рынку ───────
+// ── УПРОЩЁННЫЙ РЕЖИМ: список активов и две кнопки ────────────────────────────
 function renderSimpleAssetList() {
-  const body = document.getElementById('simpleAssetBody');
-  if (!body) return;
-  // Не перерисовываем, пока в одном из полей суммы есть набранный текст —
-  // иначе тик рынка (раз в 15-25с) стирает недопечатанное количество.
-  if (body.dataset.dirty === '1') return;
-  const seen = new Set();
-  const assets = [];
-  computeMarkets().forEach(m => m.assets.forEach(a => {
-    if (seen.has(a.ticker)) return;
-    seen.add(a.ticker);
-    assets.push(a);
-  }));
-  if (!assets.length) {
-    body.innerHTML = '<tr><td colspan="4" style="color:var(--mu);text-align:center;padding:16px">Активов пока нет</td></tr>';
-    return;
-  }
-  body.innerHTML = assets.map(a => {
-    const price = prices[a.ticker] || 0;
-    const dec   = price < 1 ? 4 : 2;
-    const held  = lastWallet ? (lastWallet[a.ticker] || 0) : 0;
+  if (!isShown('simpleView')) return;
+  const cap = a => marketStats[a.ticker]?.marketCap || 0;
+  setHtml('simpleAssetBody', visibleAssets().sort((a, b) => cap(b) - cap(a)).map(a => {
+    const price = prices[a.ticker] || 0, held = lastWallet?.[a.ticker] || 0;
     return `<tr>
-      <td><strong>${a.ticker}</strong>${a.name ? `<div class="muted" style="font-size:11px">${escapeAttr(a.name)}</div>` : ''}</td>
-      <td>${fmtRef(price, dec)}</td>
-      <td>${held > 0 ? fmt(held, 4) : '<span class="muted">—</span>'}</td>
-      <td colspan="3">
-        <div class="simple-trade-cell">
-          <input type="number" class="simple-amount" min="0" step="any" placeholder="0.0" id="simple-amt-${a.ticker}">
-          <button type="button" class="btn btn-ok btn-sm" data-simple-buy="${a.ticker}">Купить</button>
-          <button type="button" class="btn btn-dan btn-sm" data-simple-sell="${a.ticker}">Продать</button>
-        </div>
-      </td>
+      <td class="k-name"><div class="coin-cell">${iconHtml(a.ticker)}<div class="coin-text"><b>${a.ticker}</b><span class="coin-name">${escapeAttr(a.name || marketStats[a.ticker]?.name || '')}</span>${held > 0 ? `<span class="cell-note held-note">есть ${fmtGoods(held, a.ticker)}</span>` : ''}</div></div></td>
+      <td class="k-price"><b>${fmtRef(price, priceDecimals(price))}</b>${a.unit ? `<div class="cell-note">за 1 ${escapeAttr(a.unit)}</div>` : ''}</td>
+      <td class="k-h24">${pctHtml(marketStats[a.ticker]?.change24h)}</td>
+      <td class="k-mine">${held > 0 ? `<b>${fmtAmount(held)}</b><div class="cell-note">${fmtCompactRef(held * price)}</div>` : '<span class="muted">—</span>'}</td>
+      <td class="k-act"><button type="button" class="buy-btn" data-simple="buy" data-coin="${a.ticker}">Купить</button> ${held > 0 ? `<button type="button" class="buy-btn sell" data-simple="sell" data-coin="${a.ticker}">Продать</button>` : ''}</td>
     </tr>`;
-  }).join('');
-  body.dataset.dirty = '';
+  }).join('') || '<tr><td colspan="5" class="table-empty">Активов пока нет</td></tr>');
 }
-
-document.getElementById('simpleAssetBody')?.addEventListener('input', e => {
-  if (e.target.classList.contains('simple-amount')) e.currentTarget.dataset.dirty = '1';
-});
-
-document.getElementById('simpleAssetBody')?.addEventListener('click', async e => {
-  const buyBtn  = e.target.closest('[data-simple-buy]');
-  const sellBtn = e.target.closest('[data-simple-sell]');
-  const btn = buyBtn || sellBtn;
-  if (!btn) return;
-  const ticker = buyBtn ? buyBtn.dataset.simpleBuy : sellBtn.dataset.simpleSell;
-  const action = buyBtn ? 'buy' : 'sell';
-  const err = document.getElementById('simpleTradeError');
-  err.textContent = '';
-  const input  = document.getElementById(`simple-amt-${ticker}`);
-  const amount = parseFloat(input && input.value);
-  if (!Number.isFinite(amount) || amount <= 0) { err.textContent = 'Введите корректное количество'; return; }
-  btn.disabled = true;
-  const res = await api('POST', '/api/trade', { coin: ticker, amount, action });
-  btn.disabled = false;
-  if (res.error) { err.textContent = res.error; return; }
-  if (input) input.value = '';
-  const body = document.getElementById('simpleAssetBody');
-  if (body) body.dataset.dirty = '';
-  loadState();
+document.getElementById('simpleAssetBody').addEventListener('click', e => {
+  const btn = e.target.closest('[data-simple]');
+  if (btn) openQuickTrade(btn.dataset.coin, btn.dataset.simple);
 });
 
 document.getElementById('marketNav')?.addEventListener('click', e => {
@@ -1391,7 +1349,7 @@ document.getElementById('assetListBody')?.addEventListener('click', e => {
   if (e.target.closest('a')) return; // по ссылке перейдёт сам браузер (в т.ч. в новой вкладке)
   const star = e.target.closest('[data-star]'), buy = e.target.closest('[data-buy]');
   if (star) { toggleFavorite(row.dataset.asset); return; }
-  if (buy)  { openQuickBuy(row.dataset.asset); return; }
+  if (buy)  { openQuickTrade(row.dataset.asset, 'buy'); return; }
   navigate(assetRoute(row.dataset.asset));
 });
 
@@ -2111,6 +2069,21 @@ const trade = { side: 'buy', kind: 'market', unit: 'usd', pct: null };
 const tradeInput = document.getElementById('tradeAmount');
 const tradePrice = document.getElementById('tradePrice');
 
+// На телефоне форма сделки спрятана и выезжает снизу; на широком экране класс open ничего не меняет
+function toggleTradeSheet(open) { document.getElementById('tradeCard').classList.toggle('open', open); }
+document.getElementById('tradeBar').addEventListener('click', e => {
+  const side = e.target.closest('[data-sheet]')?.dataset.sheet;
+  if (!side) return;
+  e.stopPropagation(); // иначе это же нажатие сочтётся щелчком мимо формы
+  document.getElementById('tradeDone').textContent = '';
+  setTradeSide(side);
+  renderTradeForm();
+  toggleTradeSheet(true);
+});
+document.getElementById('tradeSheetClose').addEventListener('click', () => toggleTradeSheet(false));
+document.addEventListener('click', e => { if (!e.target.closest('#tradeCard, .ob-row')) toggleTradeSheet(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleTradeSheet(false); });
+
 function setTradeSide(side) {
   trade.side = side;
   trade.unit = side === 'buy' ? 'usd' : 'qty';
@@ -2170,6 +2143,7 @@ function renderTradeForm() {
 
   const local = usd => myCurrency.rate === 1 ? '' : ` (≈ ${fmtLocal(usd)})`;
   const cash  = lastWallet?.usd || 0;
+  document.getElementById('tradeSheetTitle').textContent = `${coin} ${fmtRef(prices[coin] || 0, priceDecimals(prices[coin] || 0))}`;
   document.getElementById('tradeAvail').textContent = buy ? fmtRef(cash) + local(cash) : fmtGoods(lastWallet?.[coin] || 0, coin);
   document.getElementById('tradePriceField').classList.toggle('hidden', kind !== 'limit');
   document.getElementById('tradeAmountLbl').textContent = unit === 'usd' ? 'Сумма' : 'Кол-во';
@@ -2426,6 +2400,7 @@ function pickBookPrice(e) {
   if (!row) return;
   tradePrice.value = row.dataset.price;
   setTradeSide(row.classList.contains('ask') ? 'buy' : 'sell');
+  toggleTradeSheet(true);
   setTradeKind('limit');
 }
 document.getElementById('obAsks').addEventListener('click', pickBookPrice);
@@ -2570,7 +2545,8 @@ async function loadState() {
   renderMarketNav();
   renderAssetList();
   if (currentAsset) { renderAssetHeader(); }
-  if (myProfile.uiMode === 'simple') renderSimpleAssetList();
+  renderSimpleAssetList();
+  renderDex();
   renderLoanInfo(loanInfo);
   addPricePoint(data.prices);
   renderTradeForm();
@@ -2692,19 +2668,24 @@ socket.on('priceUpdate', p => {
   renderAssetList();
   if (currentAsset) { renderAssetHeader(); loadTopHolders(currentAsset); }
   if (currentCompany) renderCompanyHead(); else renderCompanies();
-  if (myProfile.uiMode === 'simple') renderSimpleAssetList();
+  renderSimpleAssetList();
+  renderDex();
 });
 
 socket.on('marketStats', s => {
   marketStats = s;
   renderAssetList();
   if (currentAsset) { renderAssetHeader(); }
-  if (currentTab === 'treemap') renderPlayerTreemap();
+  renderPlayerTreemap();
 });
 
 setInterval(() => { if (myUsername) loadSparklines(); }, 5 * 60_000);
 
-socket.on('ammPoolUpdate', () => loadAmmPools());
+socket.on('ammPoolUpdate', async ({ ticker } = {}) => {
+  await loadAmmPools();
+  if (liqDialog.open) renderLiquidity();
+  if (isShown('ammView') && ticker === dex.coin) loadDexChart();
+});
 socket.on('ammSettingsUpdate', () => loadAmmPools());
 
 socket.on('orderUpdate', ({ username }) => {
@@ -2763,27 +2744,25 @@ socket.on('coinsUpdated', ({ coins }) => {
   loadOrderBook();
 });
 
-// ── ТЕМА ──────────────────────────────────────────────────────────────────────
-// Тёмная тема — дефолт (см. data-theme="dark" на <html>). Состояние кнопки
-// считываем из реального текущего атрибута, а не держим отдельную
-// переменную — иначе первый клик визуально ничего не менял (переключал
-// «тёмную» на «тёмную»), просто из-за рассинхрона стартового состояния.
-(function() {
-  const btn  = document.getElementById('themeBtn');
-  const html = document.documentElement;
-  if (!btn) return;
-  const syncIcon = () => {
-    btn.textContent = html.getAttribute('data-theme') === 'dark' ? 'Светлая тема' : 'Тёмная тема';
-  };
-  syncIcon();
-  btn.addEventListener('click', () => {
-    const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    html.setAttribute('data-theme', next);
-    try { localStorage.setItem('theme', next); } catch (_) {}
-    syncIcon();
-    if (currentAsset) createChartInstance(); // цвета графика берутся из темы
-  });
-})();
+// ── ТЕМА: кнопка в меню и переключатель в профиле ────────────────────────────
+// Текущую тему читаем с <html>: её ставит ещё скрипт в index.html
+function setTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  try { localStorage.setItem('theme', theme); } catch (_) {}
+  syncTheme();
+  if (currentAsset) createChartInstance(); // цвета графиков берутся из темы
+  dropDexChart();
+  if (isShown('ammView')) loadDexChart();
+}
+function syncTheme() {
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.getElementById('themeBtn').textContent = theme === 'dark' ? 'Светлая тема' : 'Тёмная тема';
+  document.querySelectorAll('[data-set-theme]').forEach(b => b.classList.toggle('on', b.dataset.setTheme === theme));
+}
+syncTheme();
+document.getElementById('themeBtn').addEventListener('click', () =>
+  setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'));
+document.querySelectorAll('[data-set-theme]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.setTheme)));
 
 // ── ПРОВЕРКА СЕССИИ ───────────────────────────────────────────────────────────
 api('GET', '/auth/me').then(res => {

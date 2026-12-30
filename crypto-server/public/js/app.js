@@ -1238,7 +1238,7 @@ async function loadDexChart() {
       timeScale: { borderColor: line, timeVisible: true, secondsVisible: false },
     });
     const add = (color, lineWidth) => chart.addSeries(LightweightCharts.LineSeries, { color, lineWidth, priceLineVisible: false });
-    dexChart = { chart, cex: add('#d163a7', 1), amm: add('#4f98a3', 2) };
+    dexChart = { chart, cex: add('#d163a7', 1), amm: add('#4c94ff', 2) };
   }
   dexChart.amm.setData(toLwcPoints(ammHist));
   dexChart.cex.setData(toLwcPoints(Array.isArray(cexHist) ? cexHist : []));

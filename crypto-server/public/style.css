@@ -3,7 +3,7 @@
   color-scheme:light;
   --bg:#ffffff;--sf:#ffffff;--sf2:#f4f6f9;--sf3:#e8ecf2;
   --txt:#0d1421;--mu:#5d6a80;--fa:#a6b0c3;--bd:#e4e8ef;
-  --pri:#01696f;--prih:#0c4e54;--on-pri:#fff;
+  --pri:#0b5ce0;--btn:#0b5ce0;--btnh:#0849b8;--on-btn:#fff; /* --pri: текст и линии, --btn: заливка */
   --dan:#d6293e;--danh:#b51f32;
   --ok:#0b8a50;--okh:#08703f;--on-ok:#fff;--warn:#b85c00;
   --sh:0 2px 10px rgba(18,32,64,.07);--r:12px;
@@ -12,7 +12,7 @@
   color-scheme:dark;
   --bg:#0b0d10;--sf:#13161b;--sf2:#1c2027;--sf3:#282d36;
   --txt:#eaecef;--mu:#8b93a1;--fa:#4b525e;--bd:#242932;
-  --pri:#45b3c0;--prih:#66c7d2;--on-pri:#041416;
+  --pri:#4c94ff;--btn:#1a67f0;--btnh:#1259da;--on-btn:#fff;
   --dan:#f6465d;--danh:#ff6b7e;
   --ok:#2ebd85;--okh:#45d39b;--on-ok:#03150d;--warn:#fdab43;
   --sh:none;--r:12px;
@@ -61,8 +61,8 @@ input:focus,select:focus{border-color:var(--pri);}
 /* ===== BUTTONS ===== */
 .btn{padding:9px 16px;border-radius:10px;border:none;font-size:13px;font-weight:700;transition:background .15s,opacity .15s;}
 .btn:active{opacity:.85;}
-.btn-primary{background:var(--pri);color:var(--on-pri);width:100%;}
-.btn-primary:hover{background:var(--prih);}
+.btn-primary{background:var(--btn);color:var(--on-btn);width:100%;}
+.btn-primary:hover{background:var(--btnh);}
 .btn-secondary{background:var(--sf2);color:var(--txt);border:1px solid var(--bd);width:100%;}
 .btn-secondary:hover{background:var(--sf3);}
 .btn-ok{background:var(--ok);color:var(--on-ok);}
@@ -191,7 +191,7 @@ h1{font-size:clamp(18px,2.5vw,24px);font-weight:800;letter-spacing:-.5px;}
 .avatar{border-radius:50%;object-fit:cover;flex-shrink:0;background:var(--sf2);}
 .avatar-sm{width:26px;height:26px;}
 .avatar-lg{width:64px;height:64px;font-size:24px;}
-.avatar-fallback{display:flex;align-items:center;justify-content:center;background:var(--pri);color:var(--on-pri);font-weight:800;font-size:12px;}
+.avatar-fallback{display:flex;align-items:center;justify-content:center;background:var(--btn);color:var(--on-btn);font-weight:800;font-size:12px;}
 .avatar-lg.avatar-fallback{font-size:24px;}
 .profile-avatar-row{display:flex;align-items:center;gap:16px;margin:16px 0 12px;}
 
@@ -429,7 +429,7 @@ col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spar
 /* ===== CHART ===== */
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
 .ctab{border:1px solid var(--bd);background:var(--sf2);border-radius:999px;padding:6px 12px;min-height:30px;font-size:12px;font-weight:600;transition:background .15s,color .15s;}
-.ctab.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
+.ctab.on{background:var(--btn);color:var(--on-btn);border-color:transparent;}
 .ctab:hover:not(.on){background:var(--sf3);}
 .chart-bar{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
 .chart-info{font-size:12px;margin-top:6px;}
@@ -446,7 +446,7 @@ col.c-cap{width:155px;}col.c-vol{width:145px;}col.c-hold{width:120px;}col.c-spar
   border-radius:8px;font-size:15px;line-height:1;transition:background .15s,color .15s;
 }
 .draw-tool-btn:hover:not(.on){background:var(--sf3);}
-.draw-tool-btn.on{background:var(--pri);color:var(--on-pri);border-color:transparent;}
+.draw-tool-btn.on{background:var(--btn);color:var(--on-btn);border-color:transparent;}
 .draw-overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:5;}
 .chart-legend-box{position:absolute;top:10px;left:54px;z-index:15;padding:6px 9px;border:1px solid;border-radius:8px;background:var(--sf2);color:var(--txt);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;pointer-events:none;}
 .legend-time{color:var(--mu);font-weight:400;}
@@ -582,7 +582,7 @@ tr:last-child td{border-bottom:none;}
 .dex-flip:hover{color:var(--pri);}
 .dex-chart{height:260px;}
 .dex-legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mu);}
-.dex-legend i{width:14px;height:3px;border-radius:2px;background:#4f98a3;}
+.dex-legend i{width:14px;height:3px;border-radius:2px;background:#4c94ff;}
 .dex-legend i.cex{margin-left:8px;background:#d163a7;}
 .dex-table{margin-top:12px;}
 .dex-table tr.on{background:var(--sf2);}

@@ -7,9 +7,13 @@ const CONTRACT_STATUS = {
 };
 const myCompanies = () => lastCompanies.filter(c => c.ownerNation === myUsername);
 
+const stockFor = c => lastCompanies.find(o => o.ticker === c.executor)?.held?.[c.coin] || 0;
+// Кто может взять контракт. Заказ биржи — только те, кто делает этот товар
+const takersOf = c => myCompanies().filter(o => !c.auto || o.plant?.resource === c.coin);
+
 // Сколько из amount придётся докупать: сначала расходуется склад
 function supplyCost(contract, amount) {
-  const stock = lastCompanies.find(c => c.ticker === contract.executor)?.held?.[contract.coin] || 0;
+  const stock = stockFor(contract);
   const toBuy = Math.max(0, amount - stock);
   return { toBuy, fromStock: amount - toBuy, cost: toBuy > 0 ? tradeUsdForQty(contract.coin, 'buy', toBuy) : 0 };
 }
@@ -17,7 +21,7 @@ function supplyCost(contract, amount) {
 // Что игрок может сделать с контрактом прямо сейчас
 function contractAction(c) {
   if (c.status === 'open' && c.isCustomer) return 'cancel';
-  if (c.status === 'open') return myCompanies().length ? 'take' : null;
+  if (c.status === 'open') return takersOf(c).length ? 'take' : null;
   if (c.status === 'active' && c.isExecutor) return c.type === 'supply' ? 'supply' : 'submit';
   return null;
 }
@@ -64,7 +68,7 @@ function renderContracts() {
     entry.contract = c;
     // Переставляем, только если порядок изменился: иначе поле ввода теряло бы фокус
     if (list.children[i] !== entry.card) list.insertBefore(entry.card, list.children[i] || null);
-    renderContractCard(entry, own);
+    renderContractCard(entry);
   });
 }
 
@@ -87,7 +91,7 @@ function premiumText(c) {
   return left > 0 ? `до ${fmtRef(c.premium)}, осталось ${fmtDuration(left)}` : 'время вышло';
 }
 
-function renderContractCard(entry, own) {
+function renderContractCard(entry) {
   const { card, contract: c } = entry;
   const set = (field, text) => {
     const el = card.querySelector(`[data-f=${field}]`);
@@ -109,7 +113,9 @@ function renderContractCard(entry, own) {
     ['Срок', c.status === 'open' ? fmtDuration(c.durationMs) : c.status === 'active' && `осталось ${fmtDuration(c.deadline - Date.now())}`],
     ['Премия за скорость', premiumText(c)],
     ['Сдано', c.type === 'supply' && c.executor && `${fmtAmount(c.delivered)} из ${fmtGoods(c.amount, c.coin)}`],
-    ['Закупка остатка сейчас', live && left > 0 && fmtRef(supplyCost(c, left).cost)],
+    ['Условие', c.auto && live && 'только товар своего производства'],
+    ['Есть на складе', c.auto && c.status === 'active' && c.isExecutor && fmtGoods(stockFor(c), c.coin)],
+    ['Закупка остатка сейчас', live && !c.auto && left > 0 && fmtRef(supplyCost(c, left).cost)],
   ]);
 
   const action = contractAction(c);
@@ -117,22 +123,24 @@ function renderContractCard(entry, own) {
   card.querySelector('form').classList.toggle('hidden', !action);
   part('company').classList.toggle('hidden', action !== 'take');
   part('amount').classList.toggle('hidden', action !== 'supply');
-  part('submit').textContent = CONTRACT_BUTTON[action] || '';
-  if (action === 'take') fillOptions(part('company').querySelector('select'), own.map(o => [o.ticker, `${o.name} (${o.ticker}), в кассе ${fmtRef(o.cash)}`]));
-  if (action === 'supply') part('amount').querySelector('input').placeholder = `весь остаток: ${fmtAmount(left)}`;
+  part('submit').textContent = action === 'supply' && c.auto ? 'Сдать со склада' : CONTRACT_BUTTON[action] || '';
+  if (action === 'take') fillOptions(part('company').querySelector('select'), takersOf(c).map(o => [o.ticker, `${o.name} (${o.ticker}), в кассе ${fmtRef(o.cash)}`]));
+  if (action === 'supply') part('amount').querySelector('input').placeholder = c.auto && stockFor(c) < left ? `со склада: ${fmtAmount(stockFor(c))}` : `весь остаток: ${fmtAmount(left)}`;
   renderSupplyHint(entry);
 }
 
 function supplyAmount({ card, contract }) {
   const raw = card.querySelector('[data-a=amount] input').value;
-  return raw === '' ? contract.amount - contract.delivered : parseFloat(raw);
+  if (raw !== '') return parseFloat(raw);
+  const left = contract.amount - contract.delivered;
+  return contract.auto ? Math.min(left, stockFor(contract)) : left;
 }
 
 function renderSupplyHint(entry) {
   const { card, contract } = entry;
   const hint = card.querySelector('[data-a=hint]');
   const amount = contractAction(contract) === 'supply' ? supplyAmount(entry) : 0;
-  hint.classList.toggle('hidden', !(amount > 0));
+  hint.classList.toggle('hidden', contract.auto || !(amount > 0));
   if (!(amount > 0)) return;
   const { toBuy, fromStock, cost } = supplyCost(contract, amount);
   hint.textContent = [
@@ -154,8 +162,8 @@ async function runContractAction(entry) {
     question = `Взять контракт «${c.title}» от имени ${body.ticker}?` + (c.deposit > 0 ? `\nИз кассы уйдёт залог ${fmtRef(c.deposit)}. Если не успеть, он достанется заказчику.` : '');
   } else if (action === 'supply') {
     body.amount = supplyAmount(entry);
-    if (!(body.amount > 0)) { err.textContent = 'Укажи количество'; return; }
-    question = `Сдать ${fmtGoods(body.amount, c.coin)}? Из кассы уйдёт около ${fmtRef(supplyCost(c, body.amount).cost)}.`;
+    if (!(body.amount > 0)) { err.textContent = c.auto && !stockFor(c) ? 'На складе пока ничего нет' : 'Укажи количество'; return; }
+    question = c.auto ? `Сдать со склада ${fmtGoods(body.amount, c.coin)}?` : `Сдать ${fmtGoods(body.amount, c.coin)}? Из кассы уйдёт около ${fmtRef(supplyCost(c, body.amount).cost)}.`;
   } else if (action === 'submit') question = `Сдать работу «${c.title}» на проверку администратору?`;
   else if (action === 'cancel')   question = `Снять контракт «${c.title}»? Награда вернётся в кассу.`;
   else return;

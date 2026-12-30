@@ -1,12 +1,12 @@
 /* ===== ЗАКАЗЫ БИРЖИ =====
  *
  * Раз в несколько часов биржа сама заказывает у компаний ресурс (contracts.js,
- * вид supply, пометка auto). Чаще всего то, что компании уже производят.
+ * вид supply, пометка auto) — такой, какой кто-то уже производит.
  *
  * Чтобы заказ не стал станком для денег:
  *  — цена берётся меньшая из текущей и средней за сутки, поэтому разогнать её
  *    перед заказом бесполезно;
- *  — за товар, купленный на бирже, премия не платится (contracts.js#earnedPremium);
+ *  — принимается только товар своего производства (contracts.js#takeContract);
  *  — за сутки биржа обещает не больше dailyLimit, считая премии;
  *  — невзятый заказ через сутки снимается, чтобы не ждали падения цены.
  */
@@ -20,8 +20,7 @@ const DEFAULTS      = { enabled: true, everyHours: 3, maxOpen: 3, markup: 5, pre
 const TERM_HOURS    = 24;       // срок после взятия
 const OPEN_MS       = DAY_MS;   // сколько ждёт исполнителя
 const DEPOSIT_SHARE = 0.1;      // залог от награды
-const WORK_HOURS    = [4, 10];  // заказ — столько часов работы заводов
-const MADE_CHANCE   = 0.75;     // как часто заказывают то, что уже производят
+const WORK_HOURS    = [4, 10];  // заказ — столько часов работы самого крупного завода
 const MAX_SHARE     = 1 / 3;    // один заказ — не больше такой доли дневного предела
 const MIN_REWARD    = 100;
 const KEEP_RESERVE  = 500_000;  // ниже этого остатка биржа не заказывает, как и не платит за услуги
@@ -67,18 +66,16 @@ function roundDown(n) {
 }
 
 async function planOrder(settings, budget, busyCoins) {
-  const resources = (await db.prices.find({ production: { $exists: true } })).filter(d => !busyCoins.has(d.coin));
-  if (!resources.length) return null;
-  const levels = {}; // ресурс → сумма уровней работающих заводов
+  const levels = {}; // ресурс → уровень самого крупного работающего завода
   for (const c of await db.companies.find({ producing: true, level: { $gt: 0 } }))
-    if (c.resource) levels[c.resource] = (levels[c.resource] || 0) + c.level;
-  const made = resources.filter(d => levels[d.coin]);
-  const doc  = pick(made.length && Math.random() < MADE_CHANCE ? made : resources);
+    if (c.resource && !busyCoins.has(c.resource)) levels[c.resource] = Math.max(levels[c.resource] || 0, c.level);
+  const doc = pick(await db.prices.find({ coin: { $in: Object.keys(levels) }, production: { $exists: true } }));
+  if (!doc) return null;
 
   const unitPrice = Math.min(doc.price, averagePrice24(doc.coin) ?? doc.price) * (1 + settings.markup / 100);
   const hours  = WORK_HOURS[0] + Math.random() * (WORK_HOURS[1] - WORK_HOURS[0]);
   const money  = Math.min(budget, settings.dailyLimit * MAX_SHARE) / (1 + settings.premium / 100);
-  const amount = roundDown(Math.min(doc.production.perHour * (levels[doc.coin] || 1) * hours, money / unitPrice));
+  const amount = roundDown(Math.min(doc.production.perHour * levels[doc.coin] * hours, money / unitPrice));
   const reward = Math.floor(amount * unitPrice * 100) / 100;
   if (!(amount >= 0.0001) || reward < MIN_REWARD) return null;
   return {
@@ -91,11 +88,13 @@ async function planOrder(settings, budget, busyCoins) {
 async function processAutoContracts(io, now = Date.now()) {
   let changed = false;
   let open = await db.contracts.find({ auto: true, status: 'open' });
-  for (const c of open.filter(c => c.createdAt <= now - OPEN_MS)) {
-    await contracts.resolveContract(c._id, 'cancelled'); // никто не взял: в ленту не пишем
+  const makers  = new Set((await db.companies.find({ level: { $gt: 0 } })).map(c => c.resource));
+  const expired = c => c.createdAt <= now - OPEN_MS || !makers.has(c.coin); // никто не взял или взять уже некому
+  for (const c of open.filter(expired)) {
+    await contracts.resolveContract(c._id, 'cancelled'); // в ленту не пишем
     changed = true;
   }
-  open = open.filter(c => c.createdAt > now - OPEN_MS);
+  open = open.filter(c => !expired(c));
 
   const settings = await getSettings();
   if (settings.enabled && open.length < settings.maxOpen) {

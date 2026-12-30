@@ -12,7 +12,8 @@
  *
  * Премия за скорость (premium) — прибавка к награде, если сдать в первой
  * половине срока. Заказчик откладывает её вместе с наградой; не заработанная
- * возвращается ему. Заказы, которые создаёт сама игра (auto), — autoContracts.js.
+ * возвращается ему. Заказы, которые создаёт сама игра (auto), — autoContracts.js:
+ * их берут только компании, которые делают этот товар, и сдают только со склада.
  *
  * Состояния: open → active (→ review, только story) → done | failed;
  *            cancelled — снят без последствий: каждому возвращается своё.
@@ -102,7 +103,7 @@ async function createContract(body, username, extra = {}) {
     if (await db.companies.findOne({ ticker: coin })) throw new Error('Поставлять можно только монеты, не акции');
     if (!(amount >= 0.0001) || !Number.isFinite(amount)) throw new Error('Неверное количество');
     if (doc.supply > 0 && amount > doc.supply) throw new Error(`Всего существует ${doc.supply} ${coin}`);
-    Object.assign(contract, { coin, amount, delivered: 0, spent: 0, ownMade: 0, title: `Поставить ${amount} ${coin}` });
+    Object.assign(contract, { coin, amount, delivered: 0, spent: 0, title: `Поставить ${amount} ${coin}` });
   } else {
     contract.title = String(body.title || '').trim().slice(0, 80);
     if (!contract.title) throw new Error('Укажи название задания');
@@ -123,6 +124,7 @@ async function takeContract(username, id, ticker) {
   const contract = await findContract(id);
   if (contract.status !== 'open') throw new Error('Контракт уже занят или закрыт');
   const company = await findOwnCompany(username, ticker);
+  if (contract.auto && company.resource !== contract.coin) throw new Error(`Заказ биржи может взять только компания, которая производит ${contract.coin}`);
   if (contract.customer !== EXCHANGE) {
     const customer = await db.companies.findOne({ ticker: contract.customer });
     // Иначе владелец двух компаний переливал бы кассу одной в другую
@@ -176,15 +178,17 @@ async function supplyContract(username, id, rawAmount) {
   // Почти весь остаток — это весь остаток, чтобы не застрять на последней крошке
   const amount    = wanted >= left - AMOUNT_EPS ? left : wanted;
   const fromStock = Math.min(amount, company.held?.[coin] || 0);
-  const toBuy     = amount - fromStock;
+  const toBuy     = amount - fromStock > AMOUNT_EPS ? amount - fromStock : 0;
 
+  // Иначе биржа платила бы наценку за товар, который сама только что продала
+  if (contract.auto && toBuy > 0) throw new Error(`Заказ биржи сдают только со склада, а там ${fromStock.toFixed(4)} ${coin}`);
   const cost = toBuy > 0 ? await buyForCompany(company, coin, toBuy) : 0;
   await addCoins(company.ticker, coin, -fromStock);
 
   const complete = amount === left;
   await db.contracts.update({ _id: contract._id }, {
     $set: { delivered: complete ? contract.amount : contract.delivered + amount },
-    $inc: { spent: cost, ownMade: company.resource === coin ? fromStock : 0 },
+    $inc: { spent: cost },
   });
   const updated = await findContract(id);
   return {
@@ -221,9 +225,7 @@ async function resolveContract(id, result) {
 function earnedPremium(contract) {
   const { premium = 0, deadline, durationMs, submittedAt } = contract;
   if (!premium || (submittedAt || Date.now()) > deadline - durationMs / 2) return 0;
-  // Заказ биржи поощряет производство: перекупщику премия не положена
-  const share = contract.auto ? Math.min(1, contract.ownMade / contract.amount) : 1;
-  return Math.round(premium * share * 100) / 100;
+  return premium;
 }
 
 // ── Завершение: единственное место, откуда награда и залог уходят дальше ─────

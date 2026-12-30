@@ -574,7 +574,7 @@
 <dialog id="autoContractsDialog" class="quick-buy wide-dialog">
   <form class="trade-form" autocomplete="off">
     <div class="qb-head"><h2>Заказы биржи</h2><button type="button" class="qb-close" data-close aria-label="Закрыть окно">✕</button></div>
-    <p class="hint">Биржа сама заказывает у компаний ресурсы, чаще те, что уже производят. Деньги идут с её счёта, товар она получает взамен.</p>
+    <p class="hint">Биржа сама заказывает у компаний ресурсы, которые они производят. Принимается только товар со склада компании, закупить его на бирже нельзя. Деньги идут со счёта биржи.</p>
     <div class="g2">
       <label class="fld">Создавать заказы<select name="enabled"><option value="1">Да</option><option value="">Нет</option></select></label>
       <label class="fld">Новый заказ раз в (часов)<input name="everyHours" type="number" min="0.1" max="168" step="any" required></label>
@@ -583,7 +583,7 @@
       <label class="fld">Награда выше рынка на (%)<input name="markup" type="number" min="0" max="100" step="any" required></label>
       <label class="fld">Премия за скорость (%)<input name="premium" type="number" min="0" max="100" step="any" required></label>
     </div>
-    <p class="hint">Один заказ занимает не больше трети предела. Товар, купленный на бирже, премию не приносит. Если заказ за сутки никто не взял, он снимается.</p>
+    <p class="hint">Один заказ занимает не больше трети предела. На каждый ресурс бывает не больше одного свободного заказа. Если заказ за сутки никто не взял, он снимается.</p>
     <div class="err-msg" role="alert"></div>
     <button type="submit" class="btn btn-primary trade-btn-main">Сохранить</button>
   </form>
